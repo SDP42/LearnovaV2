@@ -67,3 +67,7 @@ node_modules
 
 # college letterhead image (kept out of the public repo)
 docs/report/letterhead.jpeg
+docs/ipd3/*.docx
+docs/ipd3/*.pdf
+docs/ipd3/img/ieee_*.png
+docs/ipd3/img/diary_*.png
