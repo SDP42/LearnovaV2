@@ -973,11 +973,24 @@ _DEF_CUE = re.compile(r"\b(is defined as|refers to|is a measure of|is a term|is 
 _FORMULA = re.compile(r"(?<![\w])((?:[A-Za-z][A-Za-z0-9_]{0,3}|[A-Za-z]\([a-z]\))\s*=\s*[-+\w().*/^\s×÷∑Σ]+?(?:\([^)]*\))?[\w)]*)(?=[.;,]\s|[.;,]?$)")
 
 
+_CLOSE = {"{": "}", "[": "]", "(": ")"}
+
+
+def _balanced(s: str) -> bool:
+    return all(s.count(o) == s.count(c) for o, c in _CLOSE.items())
+
+
 def _formula(text: str) -> str:
     m = re.search(r"\b((?:[A-Z]|[A-Za-z]{1,3})\s*=\s*[^.;\n]{2,60})", text)
     if m:
+        lit = re.match(r"(?:[A-Z]|[A-Za-z]{1,3})\s*=\s*([{\[(])", text[m.start(1):])
+        if lit:                                                  # "V = {fish, smoked, line}": the whole set, never "V = fish"
+            end = text.find(_CLOSE[lit.group(1)], m.start(1) + lit.end())
+            whole = text[m.start(1):end + 1] if end > 0 else ""
+            return re.sub(r"\s+", " ", whole) if whole and len(whole) <= 140 and _balanced(whole) else ""
         f = re.split(r"\s+(?:gives|is|are|where|which|and|so|for|when|represents?|denotes?|means|that|if)\b|,\s", m.group(1))[0]
-        return re.sub(r"\s+", " ", _strip_end(f))
+        f = re.sub(r"\s+", " ", _strip_end(f))
+        return f if _balanced(f) else ""
     m = re.search(r"\b([A-Z][a-z]+(?: [a-z]+)?)\s+equals\s+([a-z]+(?: [a-z]+)?)\s+(times|plus|minus|divided by|over)\s+([a-z]+(?: [a-z]+)?)", text)
     if m:
         op = {"times": "×", "plus": "+", "minus": "−", "divided by": "÷", "over": "÷"}[m.group(3)]
@@ -1211,7 +1224,7 @@ def takeaway_for(family: str, d: Dict[str, Any]) -> str:
         if family == "TIMELINE":
             ev = d["events"]; return f"{len(ev)} milestones between {ev[0]['date']} and {ev[-1]['date']}."
         if family == "COMPARE_TABLE" and d.get("kind") == "table":
-            return f"{d.get('total_rows', len(d['rows']))} rows · {', '.join(h for h in d['headers'] if h)[:90]}"
+            return ""                                           # "4 rows · X 1, 5" says nothing; the table speaks for itself
         if family == "COMPARE_TABLE" and (len(d["headers"]) >= 3 or len(d["rows"]) >= 3):
             h = [x.lower() for x in d["headers"] if x]
             noun = h[0] if h[0].endswith("s") else h[0] + "s"
@@ -1222,7 +1235,10 @@ def takeaway_for(family: str, d: Dict[str, Any]) -> str:
         if family == "COMPARE_VISUAL":
             return f"{len(d['pros'])} advantages to weigh against {len(d['cons'])} trade-offs."
         if family == "STAT_TILES":
-            t = d["tiles"][0]; return f"Headline: {t['value']} — {t['label'].lower()}."
+            t = d["tiles"][0]
+            if re.search(r"(?:\b\w\s){3,}", str(t["label"])) or len(re.findall(r"[A-Za-z]{3,}", str(t["label"]))) < 2:
+                return ""                                       # "3 — p a r t · w": a label we cannot read is no headline
+            return f"Headline: {t['value']} — {t['label'].lower()}."
         if family in {"DEFINITION"}:
             return _strip_end(d["definition"]) + "."
         if family == "FORMULA_CALLOUT":
@@ -1475,9 +1491,38 @@ def _ocr_code_fix(t: str) -> str:
     return t
 
 
+_STMT = re.compile(r"^\s*(?:import|from|def|class|for|while|if|elif|else:|try:|except|with|return|print\(|plt\.|np\.|pd\.|df\b|sns\.)|"
+                   r"^\s*[A-Za-z_][\w.]*(?:\[[^\]]*\])*(?:\s*,\s*[A-Za-z_]\w*)*\s*[+\-*/]?=\s*\S|^\s*[A-Za-z_][\w.]*\(.*\)\s*$")
+
+
+def _code_from_lines(text: str) -> Det:
+    """Code that already arrives one statement per line (a notebook cell): kept line for line, with its indentation;
+    "Output: …" lines go to the console."""
+    lines = [l.rstrip() for l in text.split("\n") if l.strip() and not l.strip().startswith("|") and l.strip() != "[TABLE DATA]"]
+    code = [l for l in lines if not l.lstrip().startswith("Output:")]
+    output = [l.strip()[len("Output:"):].strip() for l in lines if l.lstrip().startswith("Output:")]
+    if len(code) < 2 or sum(1 for l in code if _STMT.match(l)) < max(2, 0.7 * len(code)):
+        return None
+    lang = "C" if re.search(r"printf|scanf|#include|int\s+main", text) else "Java" if "System.out" in text else "Python"
+    shown = code[:14]
+    notes = [{"line": i + 1, "text": n} for i, x in enumerate(shown) if (n := _explain_stmt(x))][:8]
+    out = [o[:90] for o in output[:4]] + ([f"… {len(output) - 4} more lines"] if len(output) > 4 else [])
+    def _ind(x: str) -> int:
+        return (len(x) - len(x.lstrip())) // 4
+
+    # indentation travels in the text as no-break spaces: both the PowerPoint and the web code panels keep them
+    return ("ALGORITHM", "code", 0.95, {"label": f"{lang} code", "lines": [{"text": "\u00a0" * 4 * _ind(x) + x.strip()[:100], "indent": _ind(x)}
+                                                                           for x in shown],
+                                         "notes": notes, "output": out, "more": max(0, len(code) - len(shown))},
+            f"{len(code)} lines of code — an editor panel with line notes and the output in a console")
+
+
 def det_code(title: str, text: str) -> Det:
     """Program text (often flattened by PDF export or OCR) is shown as code: statements split back onto lines in an editor
     panel with line numbers, a "what it does" note per statement, and the program's printed output in a separate console."""
+    lined = _code_from_lines(text or "")
+    if lined:
+        return lined
     t = _ocr_code_fix(re.sub(r"\s+", " ", text or ""))
     hits = len(_CODE_TOK.findall(t))
     sym = len(re.findall(r"[=()\[\]{};]", t)) / max(1, len(t))

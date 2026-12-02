@@ -290,7 +290,7 @@ LABS = [
          inputs='<div class="row"><div><label for="corpus">Corpus (one sentence per line)</label><textarea id="corpus"></textarea></div><div><label for="sent">Sentence to score</label><input id="sent" type="text"><label style="margin-top:10px"><input id="smooth" type="checkbox"> Add-one (Laplace) smoothing</label></div></div>',
          ideas=["Pad sentences with <s> and </s>.", "P(b|a) = count(a b) / count(a).", "One unseen pair makes the whole sentence probability 0.", "Add-one smoothing: (count + 1) / (count(a) + V)."]),
     dict(id="naive_bayes_wsd", title="Naive Bayes WSD Lab", h1="Naive Bayes word sense disambiguation",
-         topics="naive bayes, naive bayes classifier, word sense disambiguation, wsd, supervised wsd, sense disambiguation, applying naive bayes to wsd, multinomial naive bayes",
+         topics="naive bayes, naive bayes classifier, supervised wsd, supervised word sense disambiguation, applying naive bayes to wsd, naive bayes wsd, multinomial naive bayes",
          lead="<b>Word sense disambiguation</b> picks the meaning of an ambiguous word (<i>bass</i>: fish or music?) from the words around it. <b>Naive Bayes</b> multiplies the sense's prior by the probability of each context word under that sense.",
          cond="ŝ = argmax_s P(s) · Π P(w | s),   P(w|s) = (count(w,s) + 1) / (|s| + V)", view="Counts and probabilities", js=NB_JS,
          inputs='<div class="row"><div><label for="train">Training contexts (sense: words)</label><textarea id="train"></textarea></div><div><label for="test">Context to disambiguate</label><input id="test" type="text"></div></div>',

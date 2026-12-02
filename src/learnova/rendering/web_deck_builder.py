@@ -356,7 +356,7 @@ def build_web_deck(slides_data: list[dict], topic_title: str = "Learnova Interac
         _hero = (f"<div class='lv-illo' style='width:100%;border-radius:22px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.28);'>{_hero_d['svg'].replace('width=', 'data-w=', 1).replace('height=', 'data-h=', 1)}</div>")
     except Exception:
         _hero = ""
-    _n_content = sum(1 for d in slides_data if str((d.get("improved") or {}).get("layout_type", "")).upper() != "QUIZ")
+    _n_content = len(slides_data) + 1                   # every slide the viewer steps through, the cover included
     _deck_sub = str(((slides_data[0].get("deck_meta") or {}).get("subtitle", "")) if slides_data else "")
     _h1_size = "5rem" if tpl.title_layout == "poster" else "3.9rem"
     _h1_tt = "uppercase" if tpl.title_case == "upper" else "none"
@@ -976,7 +976,11 @@ def build_web_deck(slides_data: list[dict], topic_title: str = "Learnova Interac
 
         // Phones (narrow screens): no fixed 16:9 stage scaled down to a postage stamp — each slide fills the screen at its
         // natural width, columns stack, and a long slide scrolls vertically. Swipe left/right still moves between slides.
-        var LV_MOBILE = window.matchMedia('(max-width: 760px)').matches;
+        // Only the deck itself on a phone: a small preview frame inside the app is not a phone, and the phone layout there
+        // pushed slide content below the visible part of the frame (an "empty" Agenda in Preview).
+        var LV_EMBEDDED = (function () {{ try {{ return window.self !== window.top; }} catch (e) {{ return true; }} }})();
+        var LV_MOBILE = window.matchMedia('(max-width: 760px)').matches
+            && (!LV_EMBEDDED || window.matchMedia('(pointer: coarse)').matches);
         if (LV_MOBILE) document.documentElement.classList.add('lv-mobile');
 
         Reveal.initialize({{

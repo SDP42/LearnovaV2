@@ -155,6 +155,19 @@ def improve_slide(title: str, bullets: List[str], instruction: str = "Make it cl
     return None
 
 
+_PREAMBLE = re.compile(r"(?i)^\W*(?:here(?:'s| is)\b|sure\b|rewrit(?:e|ten|ing)\b|improved\b|revised\b|refined\b|enhanced\b|"
+                       r"(?:the\s+)?user['\u2019]?s?\s+request\b|request\s+for\b)")
+
+
+def clean_improved_prompt(raw: str) -> str:
+    """The model's rewrite without what would wrongly become the deck title: a "Rewrite of User's Request …" or
+    "Here is …" first line, and markdown bold / heading marks."""
+    lines = [re.sub(r"\*\*|__|^#+\s*", "", l).rstrip() for l in (raw or "").strip().splitlines()]
+    while lines and (not lines[0].strip() or _PREAMBLE.match(lines[0]) or lines[0].strip().lower().endswith("request:")):
+        lines.pop(0)
+    return "\n".join(lines).strip()
+
+
 def improve_prompt(text: str) -> Dict[str, Any]:
     """Turn a rough topic/prompt into a well-specified one. LLM when available, otherwise a rule-based nudge."""
     text = (text or "").strip()
@@ -162,11 +175,14 @@ def improve_prompt(text: str) -> Dict[str, Any]:
         return {"text": "", "llm": False, "hints": ["Paste a syllabus, a topic, or upload a file."]}
     if llm_available():
         system = ("Rewrite the user's request for an AI presentation maker. Keep their topic and every fact; add the likely audience, "
-                  "level, and the 5-8 sections a good deck on it needs, as a short outline. Reply with plain text only.")
+                  "level, and the 5-8 sections a good deck on it needs, as a short outline. Reply with plain text only: no markdown "
+                  "(no ** or #), no preamble. The FIRST line is the deck's title — the topic itself (e.g. 'The global electricity "
+                  "mix'), never a description of the request such as 'Rewrite of the user's request' or 'Improved prompt'.")
         try:
             raw = get_router().generate(text[:1500], system_prompt=system, task=TASK_IMPROVE, temperature=0.4, max_tokens=500, timeout=30.0)
-            if raw and raw.strip():
-                return {"text": raw.strip(), "llm": True, "hints": []}
+            cleaned = clean_improved_prompt(raw or "")
+            if cleaned:
+                return {"text": cleaned, "llm": True, "hints": []}
         except Exception as exc:
             logger.info("assist.improve_prompt failed: %s", exc)
     hints = []
@@ -217,7 +233,9 @@ _AI_POLISH_SYSTEM = (
     "slide's main point so a student learns it from the title alone. Good: 'Dijkstra's algorithm finalises the closest unvisited node "
     "at each step', 'Bellman-Ford handles negative weights but runs slower than Dijkstra'. Bad (topic labels): 'Dijkstra's algorithm', "
     "'Shortest paths in a weighted graph', 'Applications of shortest paths'. Also bad (instructions): 'Identify the shortest route', "
-    "'Compare Dijkstra and Bellman-Ford'. Write a STATEMENT whose subject is the topic, never a command. Keep technical terms.\n"
+    "'Compare Dijkstra and Bellman-Ford'. Also bad (about the slide, not the topic): 'POS type slide explains verb forms', "
+    "'This table lists the tag set', 'The syllabus outlines the course'. Write a STATEMENT whose subject is the topic itself, "
+    "never the slide, table or syllabus, and never a command. Keep technical terms.\n"
     "- explain: ONLY if the slide has fewer than 60 words: 3 or 4 plain sentences (max 85 words) that unpack the slide's own idea "
     "for a beginner (what it is, why it matters, how it works); otherwise an empty string. Never add facts that contradict or go "
     "beyond the slide's topic.\n"
@@ -230,6 +248,18 @@ _AI_POLISH_SYSTEM = (
 _IMPERATIVE = {"identify", "compare", "apply", "set", "guarantee", "use", "learn", "understand", "explore", "find", "calculate", "discover",
                "define", "explain", "describe", "review", "consider", "examine", "analyse", "analyze", "determine", "recognize", "recognise",
                "implement", "build", "create", "choose", "select", "remember", "note", "know", "see", "look", "let's", "lets", "discuss"}
+
+
+# A title about the slide instead of the topic: "POS Type slide explains…", "Description Example lists…", "The syllabus outlines…".
+_META_TITLE = re.compile(
+    r"(?i)\b(?:this|the)\s+(?:slide|table|figure|diagram|section|lecture|syllabus|example)\b|\bslides?\b"
+    r"|^(?:[\w'-]+\s+){0,4}(?:syllabus|statement|description|example|table|diagram|figure|section|list|chart|overview)\s+"
+    r"(?:lists?|illustrates?|discuss(?:es)?|explains?|outlines?|describes?|shows?|presents?|covers?|summari[sz]es?|"
+    r"demonstrates?|introduces?|highlights?|details?|provides?)\b")
+
+
+def is_meta_title(title: str) -> bool:
+    return bool(_META_TITLE.search(title or ""))
 
 
 def _content_words(text: str) -> set:
@@ -266,7 +296,7 @@ def ai_polish(slides: List[Dict[str, str]], batch: int = 10, max_slides: int = 8
             title = re.sub(r"[.\s]+$", "", str(item.get("title") or "").strip())
             first = title.split()[0].lower() if title else ""
             if (4 <= len(title.split()) <= 15 and len(title) <= 100 and len(_content_words(title) & words) >= 1
-                    and first not in _IMPERATIVE):                  # a command, or a title too long for two lines, keeps the source heading
+                    and first not in _IMPERATIVE and not is_meta_title(title)):   # a command, a title about the slide, or one too long keeps the source heading
                 res["title"] = title
             ex = str(item.get("explain") or "").strip()
             if ex and len(ex.split()) <= 100 and len(_content_words(ex) & words) >= 2:

@@ -303,7 +303,7 @@ export default function GenerationPipeline({ stage, progress = 0, status = "runn
       <div className="lv-r-hero relative flex min-h-[380px] flex-col overflow-hidden border bg-[#F3E6DA] p-5">
         <div className="mb-3 flex items-center justify-between">
           <p className="t-card">{done ? "Deck assembled" : "Deck assembling"}</p>
-          <span className="t-meta tabular-nums">{visible} / {SLIDES} slides sketched</span>
+          <span className="t-meta">{done ? "All slides drawn" : "Sketching slides…"}</span>
         </div>
         <div className="grid flex-1 grid-cols-2 content-start gap-3 sm:grid-cols-4">
           {Array.from({ length: SLIDES }).map((_, i) => {

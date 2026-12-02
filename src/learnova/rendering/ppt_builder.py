@@ -752,7 +752,34 @@ def build_pptx(slides_data: list[dict], topic_title: str = "Learnova Presentatio
     except Exception:
         pass
 
+    _renumber(prs)
     output = io.BytesIO()
     prs.save(output)
     output.seek(0)
     return output.getvalue()
+
+
+_PAGE_LABEL = re.compile(r"^\s*\d+\s*/\s*\d+\s*$")
+_COUNT_LABEL = re.compile(r"\b\d+ slides\b")
+
+
+def _renumber(prs) -> None:
+    """Footers say "slide / total" of the file as PowerPoint numbers it (the cover is 1, the closing slide counts), and the
+    cover's "N slides" is the real number of slides, so the deck never claims 12 slides when it has 14."""
+    total = len(prs.slides)
+    for i, slide in enumerate(prs.slides, 1):
+        for shape in slide.shapes:
+            if not getattr(shape, "has_text_frame", False) or not shape.has_text_frame:
+                continue
+            tf = shape.text_frame
+            if i > 1 and _PAGE_LABEL.match(tf.text or ""):
+                runs = [r for p in tf.paragraphs for r in p.runs]
+                if runs:
+                    runs[0].text = f"{i} / {total}"
+                    for r in runs[1:]:
+                        r.text = ""
+            elif i == 1 and _COUNT_LABEL.search(tf.text or ""):
+                for p in tf.paragraphs:
+                    for r in p.runs:
+                        if _COUNT_LABEL.search(r.text):
+                            r.text = _COUNT_LABEL.sub(f"{total} slides", r.text)

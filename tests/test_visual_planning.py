@@ -182,10 +182,15 @@ class TestVisualPlanner:
 @pytest.mark.skipif(not anydoc_available(), reason="firecrawl-anydoc not installed")
 class TestAnyDocIntegration:
     @pytest.mark.skipif(not IMAGE_DECK.exists(), reason="image fixture missing")
-    def test_anydoc_supplies_text_and_native_parsers_supply_images(self):
+    def test_pptx_text_and_images_both_arrive(self):
+        # Since Oct 2026 a .pptx is read through LibreOffice -> PDF -> the slide reader (not AnyDoc); its pictures still
+        # arrive as assets tagged with the slide they belong to.
         doc = convert_to_markdown(str(IMAGE_DECK), use_cache=False)
-        assert doc.converter.startswith("anydoc")
-        assert doc.assets, "images must come from the native parser"
+        if doc.converter.startswith("slide-pdf"):          # figures ride on the page they were drawn on
+            figs = {p["title"] for p in doc.meta["slide_pages"] if p.get("figure")}
+            assert {"Chloroplast Structure Diagram", "Carbon Cycle Diagram"} <= figs
+            return
+        assert doc.assets, "images must come through with the text"
         for asset in doc.assets:
             assert asset["bytes"]
             assert "unit_title" in asset

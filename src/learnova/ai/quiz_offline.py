@@ -19,7 +19,11 @@ from learnova.visuals.engine import decide, short_label, split_sentences
 
 _WORD = re.compile(r"[A-Za-z][A-Za-z\-']{4,}")
 _STOP = {"which", "their", "there", "these", "those", "about", "after", "before", "because", "between", "during",
-         "other", "while", "where", "would", "could", "should", "through", "under", "being", "using"}
+         "other", "while", "where", "would", "could", "should", "through", "under", "being", "using",
+         # discourse words and instructions are never an answer ("However", "Choose", "Following")
+         "however", "therefore", "thus", "hence", "since", "still", "every", "another", "given", "following", "choose",
+         "select", "define", "example", "examples", "first", "second", "third", "often", "always", "never", "called",
+         "based", "means", "refers", "known", "shown", "below", "above", "learnova", "slide", "slides", "chapter", "module"}
 
 
 def _rng(seed: str) -> random.Random:
@@ -36,6 +40,8 @@ def _make(seed: str, question: str, correct: str, pool: List[str], why: str, dif
     seen, wrong = {correct.lower()}, []
     for d in pool:
         d = str(d).strip()
+        if d and d.islower() and len(d) <= 4 and d.isalpha():
+            d = d.upper()                                # "wsd" next to "Bootstrapping" reads as a typo: "WSD"
         if d and d.lower() not in seen:
             seen.add(d.lower())
             wrong.append(d)
@@ -121,8 +127,11 @@ def _from_decision(idx: int, title: str, dec, pool_defs: List[str], pool_words: 
     if fam == "DEFINITION" and d.get("term"):
         return _make(seed, f"Which best defines “{d['term']}”?", d["definition"], pool_defs[:5], f"{d['term']}: {d['definition']}")
     if fam == "FORMULA_CALLOUT" and d.get("formula"):
-        return _make(seed, f"Which expression gives {d.get('term') or 'the relationship'}?", d["formula"], _perturb_formula(d["formula"]) + pool_titles,
-                     f"{d['formula']}", "apply")
+        term = re.sub(r"^The\b", "the", str(d.get("term") or "the relationship"))
+        wrong = [w for w in _perturb_formula(d["formula"]) if w != d["formula"]]
+        if len(set(wrong)) < 3:                               # slide titles are not believable wrong formulas
+            return None
+        return _make(seed, f"Which expression gives {term}?", d["formula"], wrong, f"{d['formula']}", "apply")
     if fam == "STAT_TILES" and d.get("tiles"):
         t = d["tiles"][0]
         if (len(str(t["label"]).split()) > 5 or str(t["label"]).rstrip().endswith(".") or len(re.sub(r"[^A-Za-z]", "", str(t["label"]))) < 3
@@ -203,7 +212,9 @@ def offline_quizzes(slides: List[dict], frequency: int = 4, positions: Optional[
     for e in entries:
         imp = e["improved"]
         pool_defs += [_clip(b, 14) for b in (imp.get("bullets") or []) if len(str(b).split()) >= 4]
-        pool_words += _WORD.findall(" ".join(map(str, imp.get("bullets") or [])) + " " + str(imp.get("title", "")))
+        for sent in re.split(r"(?<=[.!?:])\s+|\n", " ".join(map(str, imp.get("bullets") or [])) + "\n" + str(imp.get("title", ""))):
+            found = _WORD.findall(sent)
+            pool_words += [w for i, w in enumerate(found) if i > 0 or not sent.strip().startswith(w)]   # a sentence's first word is capitalised by position, not meaning
     freq: Dict[str, int] = {}
     for w in pool_words:
         freq[w.lower()] = freq.get(w.lower(), 0) + 1
@@ -216,6 +227,10 @@ def offline_quizzes(slides: List[dict], frequency: int = 4, positions: Optional[
                 terms.setdefault(str(kt["term"]), str(kt["definition"]))
     used_terms: set = set()
     pool_titles = [short_label(str((e['improved'] or {}).get('title', '')), 4) for e in entries]
+    # deck furniture ("Agenda", "Key takeaways") and part counters are never a believable answer
+    pool_titles = [t for t in pool_titles if t and not re.match(r"(?i)(?:agenda|key takeaways?|glossary|key terms|checkpoint|overview|"
+                                                                r"thank you|contents?|summary|introduction|references)\b", t)
+                   and not re.search(r"\(\s*\d*\s*/\s*\d*\s*\)|\bcontinued\b", t, re.I)]
     if positions:
         marks = [p - 1 for p in positions if 1 <= p <= len(entries)]
     else:

@@ -24,6 +24,8 @@ Results are cached on disk by file content hash.
 from __future__ import annotations
 
 import hashlib
+import html
+import io
 import pathlib
 import re
 from dataclasses import dataclass, field
@@ -328,8 +330,12 @@ def attach_assets_to_units(
 
 
 # ── Caching ───────────────────────────────────────────────────────────────────
+# Bump when a reader changes what it produces, so files converted before the change are read again.
+READER_VERSION = "2026-12-02"
+
+
 def _cache_path(file_bytes: bytes, suffix: str) -> pathlib.Path:
-    digest = hashlib.sha256(file_bytes).hexdigest()[:32]
+    digest = hashlib.sha256(file_bytes + READER_VERSION.encode()).hexdigest()[:32]
     return CACHE_DIR / f"md_{digest}{suffix}.md"
 
 
@@ -556,6 +562,36 @@ def merge_wrapped_headings(markdown: str) -> str:
     return "\n".join(out)
 
 
+_BOLD_LINE = re.compile(r"^\s*\*\*([^*]{2,70}?)\*\*\s*:?\s*$")
+_BOLD_IN_HEAD = re.compile(r"^(#{1,6})\s+\*\*(.+?)\*\*\s*$")
+_ENTITY_TYPOS = {"&minsu;": "−", "&mius;": "−"}
+
+
+def promote_bold_headings(markdown: str) -> str:
+    """Word notes often use a bold line ("**WSD**") instead of a Heading style. Such a line starts a section at the
+    level of the section it follows, so its text is not swallowed by the previous heading. Bold markers inside a
+    heading are dropped and HTML entities (including the common "&minsu;" typo) are decoded."""
+    out: List[str] = []
+    level = 2
+    for line in (markdown or "").splitlines():
+        for bad, good in _ENTITY_TYPOS.items():
+            line = line.replace(bad, good).replace(bad.replace("&", "&amp;"), good)
+        if "&" in line:
+            line = html.unescape(line)
+        m = _BOLD_IN_HEAD.match(line)
+        if m:
+            line = f"{m.group(1)} {m.group(2).strip()}"
+        h = _HEADING_RE.match(line.strip())
+        if h:
+            level = len(h.group(1))
+        else:
+            b = _BOLD_LINE.match(line)
+            if b and not b.group(1).rstrip().endswith("."):
+                line = "#" * max(2, level) + " " + b.group(1).strip()
+        out.append(line)
+    return "\n".join(out)
+
+
 def _clean_markdown(markdown: str) -> str:
     return merge_wrapped_headings(strip_boilerplate(strip_asset_placeholders(markdown or "")))
 
@@ -586,6 +622,55 @@ def _convert_with_anydoc(path: str) -> Optional[str]:
     return markdown
 
 
+def _docx_assets(path: str, min_side: int = 120) -> List[dict]:
+    """Pictures in a Word file, in document order, each tagged with the heading it sits under."""
+    try:
+        import docx
+        from PIL import Image
+
+        d = docx.Document(path)
+    except Exception as exc:
+        logger.warning("Word image extraction failed (%s) — continuing without images.", exc)
+        return []
+    ns_a = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+    ns_r = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+    ns_w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    assets: List[dict] = []
+    seen: set = set()
+    heading, text, unit = "", [], 0
+    for el in d.element.body.iter(f"{ns_w}p"):
+        para = "".join(t.text or "" for t in el.iter(f"{ns_w}t")).strip()
+        style = el.find(f"{ns_w}pPr/{ns_w}pStyle")
+        sname = (style.get(f"{ns_w}val") if style is not None else "") or ""
+        runs = [r for r in el.iter(f"{ns_w}r") if "".join(t.text or "" for t in r.iter(f"{ns_w}t")).strip()]
+        bold = bool(runs) and all(r.find(f"{ns_w}rPr/{ns_w}b") is not None for r in runs)
+        if para and (re.match(r"(?i)heading|title", sname) or (bold and len(para) <= 80 and not para.endswith("."))):
+            heading, text, unit = para, [], unit + 1
+        elif para:
+            text.append(para)
+        for blip in el.iter(f"{ns_a}blip"):
+            rid = blip.get(f"{ns_r}embed")
+            part = d.part.related_parts.get(rid) if rid else None
+            data = getattr(part, "blob", None)
+            if not data:
+                continue
+            digest = hashlib.sha256(data).hexdigest()
+            if digest in seen:
+                continue
+            try:
+                with Image.open(io.BytesIO(data)) as im:
+                    if min(im.size) < min_side:
+                        continue
+                    fmt = (im.format or "png").lower()
+            except Exception:
+                continue
+            seen.add(digest)
+            assets.append({"index": len(assets), "bytes": data, "ext": "jpg" if fmt == "jpeg" else fmt,
+                           "unit_index": unit, "unit_title": heading, "unit_text": " ".join(text)[:2000]})
+    logger.info("extracted %d image(s) from the Word file", len(assets))
+    return assets
+
+
 def _extract_native_assets(path: str, ext: str, textbook_mode: bool) -> List[dict]:
     """
     Pull images out with the native parsers, tagging each with the slide/page
@@ -594,6 +679,8 @@ def _extract_native_assets(path: str, ext: str, textbook_mode: bool) -> List[dic
     from learnova.parsers.pdf_parser import parse_pdf, parse_textbook_pdf
     from learnova.parsers.ppt_parser import parse_ppt
 
+    if ext in (".docx", ".dotx"):                        # Word is not a PDF: read its pictures from the package
+        return _docx_assets(path)
     try:
         if ext == ".pptx":
             document = parse_ppt(path)
@@ -928,6 +1015,8 @@ def _convert_to_markdown_impl(
 
     if use_anydoc:
         markdown = _convert_with_anydoc(str(file_path))
+        if markdown and ext in (".docx", ".dotx"):
+            markdown = promote_bold_headings(markdown)
         if markdown:
             if use_cache:
                 cache_file.write_text(markdown, encoding="utf-8")
@@ -997,6 +1086,19 @@ def convert_to_markdown(
     Convert a PPTX or PDF into the markdown IR. For PDFs, tables are then recovered natively
     (see ``pdf_tables``) so a table reaches the pipeline as a real grid, not as fragments.
     """
+    if str(path).lower().endswith(".pdf"):
+        # A notebook printed to PDF (Colab / Jupyter): code cells, outputs and plots, read cell by cell.
+        try:
+            from learnova.parsers.notebook_pdf import is_notebook_pdf, notebook_to_markdown
+
+            if is_notebook_pdf(str(path)):
+                r = notebook_to_markdown(str(path))
+                if r and r["markdown"].strip():
+                    return MarkdownDocument(markdown=r["markdown"], source_name=source_name or pathlib.Path(path).name,
+                                            source_type="pdf", converter="notebook-pdf", assets=r["assets"] if extract_images else [],
+                                            meta={"pages": r["pages"], "file_name": pathlib.Path(path).name, "notebook": True})
+        except Exception:
+            logger.exception("notebook reader failed; falling back to the generic PDF readers")
     if str(path).lower().endswith(".pdf") and prefer_anydoc and not textbook_mode:
         # Reports/papers: rebuild the logical structure from layout (headings, tables, lists, page furniture removed).
         try:

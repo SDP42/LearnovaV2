@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from PIL import Image
 
 from learnova.parsers.base import BaseDocumentParser
+from learnova.parsers.pdf_images import extract_flat
 from learnova.parsers.legacy import SlideData, ParsedDocument
 from learnova.parsers.schema import (
     DocumentEntity,
@@ -209,7 +210,7 @@ def _extract_page_images(page, doc, min_size: int = 120) -> List[dict]:
     for img_info in page.get_images(full=True):
         xref = img_info[0]
         try:
-            base_image = doc.extract_image(xref)
+            base_image = extract_flat(doc, xref)
             w = base_image.get("width", 0)
             h = base_image.get("height", 0)
             if w >= min_size and h >= min_size:
@@ -383,7 +384,9 @@ class PDFParser(BaseDocumentParser):
         try:
             for img_idx, img_info in enumerate(page.get_images(full=True)):
                 xref = img_info[0]
-                base_image = doc.extract_image(xref)
+                base_image = extract_flat(doc, xref)
+                if not base_image:
+                    continue
                 image_bytes = base_image.get("image")
                 if not image_bytes:
                     continue

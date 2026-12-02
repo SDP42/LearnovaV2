@@ -9,7 +9,7 @@ Rules (from how Gamma / Copilot / Gemini / assertion-evidence guidance build dec
 from __future__ import annotations
 
 import re
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 _GENERIC = re.compile(r"^(?:introduction|intro|overview|summary|background|conclusion|key points|details|basics|basic concepts|notes|contents?)\s*:?$", re.I)
 _PART = re.compile(r"\s*\((\d+)/(\d+)\)\s*$")
@@ -177,10 +177,53 @@ def add_context(entries: List[dict], max_words: int = 25) -> int:
     return added
 
 
-def _part_name(imp: dict, base: str) -> str:
-    """What this part of a split topic is about, from its own first point: "Hypothesis" → "Hypothesis: hypothesis space (H)"."""
+_WEAK_LEAD = re.compile(r"(?i)^(?:because|if|most|so|then|when|while|which|this|that|these|those|we|it|its|there|here|also|and|but|or|for|to|of|in|on|at|by|as|thus|hence|where|such|some|many|each|every|all|any|no|not|let|now|i|you|they|our|your)\b")
+_COUNTER = re.compile(r"\s*\((?:\d+\s*/\s*\d+|continued|cont\.?)\)", re.I)
+
+
+def _join(base: str, sub: str) -> str:
+    sub = sub[:1].upper() + sub[1:]
+    return f"{base}: {sub}" if len(base) + len(sub) <= 70 else sub
+
+
+def _table_rows(entry: dict) -> List[List[str]]:
+    """The pipe table a table slide carries in its text ("| Word | POS Category |" …), header row first."""
+    text = str((entry.get("original") or {}).get("text") or "")
+    rows = []
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("|") and not re.fullmatch(r"\|[\s:|-]+\|?", line):
+            rows.append([c.strip() for c in line.strip("|").split("|")])
+    return rows
+
+
+def _table_part_name(entry: dict, base: str, used: set) -> str:
+    """A table part is named by what it lists: its column headings ("Word and POS Category"), or, when an earlier
+    part already used those, by the first and last entry of its first column ("Our to From")."""
+    rows = _table_rows(entry)
+    if len(rows) < 2:
+        return ""
+    head = [c for c in rows[0] if c and len(c) <= 24 and not re.fullmatch(r"[\d.\s,%-]+", c)]
+    if 2 <= len(head) <= 4:
+        name = _join(base, ", ".join(head[:-1]) + " and " + head[-1])
+        if name.lower() not in used:
+            return name
+    first = [r[0] for r in rows[1:] if r and r[0] and len(r[0]) <= 24]
+    if len(first) >= 2 and first[0] != first[-1]:
+        name = _join(base, f"{first[0]} to {first[-1]}")
+        if name.lower() not in used:
+            return name
+    return ""
+
+
+def _part_name(entry: dict, base: str, used: Optional[set] = None) -> str:
+    """What this part of a split topic is about, from its own first point: "Hypothesis" -> "Hypothesis: hypothesis space (H)";
+    a table part from its columns or rows. A one-word fragment ("Fixed"), a formula, or a name already used in this
+    run of parts is no name."""
     from learnova.visuals.engine import heading_for
 
+    imp = entry.get("improved") or {}
+    used = used if used is not None else set()
     for b in (imp.get("bullets") or [])[:3]:
         b = re.sub(r"^\W+", "", str(b)).strip()
         if not b:
@@ -188,24 +231,45 @@ def _part_name(imp: dict, base: str) -> str:
         lead = b.split(":", 1)[0].strip() if ":" in b[:60] else ""
         sub = lead if lead and 1 <= len(lead.split()) <= 6 else heading_for(b)
         sub = re.sub(r"[\s,;:.-]+$", "", sub or "")
-        if sub and len(sub) >= 4 and sub.lower() not in base.lower() and base.lower() not in sub.lower():
-            return f"{base}: {sub[:1].upper() + sub[1:]}" if len(base) + len(sub) <= 70 else sub[:1].upper() + sub[1:]
-    return ""
+        if not sub or len(sub) < 4 or sub.lower() in base.lower() or base.lower() in sub.lower():
+            continue
+        if not lead and len(sub.split()) < 2:                    # "Fixed" from "(for fixed, this is ...)" names nothing
+            continue
+        if _WEAK_LEAD.match(sub) or (not lead and len(re.findall(r"[A-Za-z]{3,}", sub)) < 2):   # "Because tags", "If α", "W at local"
+            continue
+        if re.search(r"[=|{}]|\d{3,}|\w\(|[\"'`]|_\w", sub):     # a formula, number dump or line of code is not a name
+            continue
+        name = _join(base, sub)
+        if name.lower() not in used:
+            return name
+    return _table_part_name(entry, base, used)
 
 
 def name_parts(entries: List[dict]) -> int:
-    """No "Topic (2/5)" titles: each part of a split topic is named after what it covers; the first keeps the topic name."""
+    """No "Topic (2/5)" or "Topic (continued)" titles: each part of a split topic is named after what it covers (its
+    first point, or its columns/rows for a table). The first part, and a part with nothing to name it by (a picture),
+    keep the topic name. A counter inside a title ("Tag set (2/3): Adj") is removed too."""
     named = 0
+    used: set = set()
+    run_base = ""
     for e in entries:
         imp = e.get("improved") or {}
         title = str(imp.get("title", ""))
-        m = _PART.search(title)
-        if not m or str(imp.get("layout_type", "")).upper() == "QUIZ":
+        if str(imp.get("layout_type", "")).upper() == "QUIZ":
             continue
-        base = _PART.sub("", title).strip()
+        if not _COUNTER.search(title):
+            run_base, used = title, {title.lower()}
+            continue
+        m = _PART.search(title) or re.search(r"\((\d+)\s*/\s*\d+\)", title)
+        base = re.sub(r"\s+", " ", title[:_COUNTER.search(title).start()]).strip(" :-")   # "Tag set (2/3): Adj" -> "Tag set"
+        if base != run_base:
+            run_base, used = base, {base.lower()}
+            new = ""                                             # first slide of the topic keeps its name
+        else:
+            new = "" if (m and m.group(1) == "1") else _part_name(e, base, used)
         imp.setdefault("topic", base)
-        new = _part_name(imp, base) if m.group(1) != "1" else base
-        imp["title"] = new or (base if m.group(1) == "1" else f"{base} (continued)")
+        imp["title"] = new or base
+        used.add(imp["title"].lower())
         named += 1
     return named
 
@@ -233,9 +297,39 @@ def retitle_page_numbers(entries: List[dict]) -> int:
     return n
 
 
+def tidy_titles(entries: List[dict]) -> int:
+    """Titles a reader took from the wrong line: a table header row ("Features | Weight") reads as "Features and
+    Weight"; a sentence fragment that starts mid-sentence ("sample of text or speech. The items…") becomes a short
+    heading from its own words, or the previous slide's title."""
+    from learnova.visuals.engine import heading_for
+
+    n, prev = 0, ""
+    for e in entries:
+        imp = e.get("improved") or {}
+        title = str(imp.get("title") or "")
+        if str(imp.get("layout_type", "")).upper() == "QUIZ" or not title:
+            continue
+        new = title
+        if " | " in new:
+            parts = [p.strip() for p in new.split("|") if p.strip()]
+            new = ", ".join(parts[:-1]) + " and " + parts[-1] if len(parts) > 1 else (parts[0] if parts else prev)
+        if re.match(r"(?i)^\s*(?:print|import|from|def|return|plt\.|np\.|df\[)|^\s*[A-Za-z_]\w*\(", new):   # a line of code
+            new = prev or new
+        elif new[:1].islower() and (len(new.split()) > 6 or ". " in new):
+            head = heading_for(re.split(r"(?<=[.!?])\s", new)[0]) or ""
+            new = head[:1].upper() + head[1:] if len(head.split()) >= 2 and not head[:1].islower() else (prev or new)
+        if new != title:
+            imp.setdefault("source_title", title)
+            imp["title"] = new
+            n += 1
+        prev = imp["title"]
+    return n
+
+
 def polish_deck(entries: List[dict]) -> Dict[str, int]:
     merged = merge_thin_parts(entries)
     retitle_page_numbers(entries)
+    tidy_titles(entries)
     stats = {"retitled": retitle(entries), "merged_thin": merged, "context_added": add_context(entries)}
     stats["parts_named"] = name_parts(entries)
     return stats

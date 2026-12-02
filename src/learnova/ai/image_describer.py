@@ -119,6 +119,22 @@ def describe_images(images: list[dict]) -> list[dict]:
     described_images = []
     total = len(images or [])
 
+    # Offline first: Tesseract runs as its own process per image, so the pictures are read in parallel up front
+    # (a 216-page deck spent 29 s here one image at a time).
+    from learnova.ai.escalation import mode as _mode
+
+    pre_ocr: dict = {}
+    if _mode() != "always" and images:
+        from concurrent.futures import ThreadPoolExecutor
+
+        def _ocr(pair):
+            i, im = pair
+            data = im.get("bytes") or (base64.b64decode(im["base64"]) if im.get("base64") else b"")
+            return i, (local_tesseract_ocr(data) if data else None)
+
+        with ThreadPoolExecutor(max_workers=min(4, len(images))) as pool:
+            pre_ocr = dict(pool.map(_ocr, enumerate(images)))
+
     for idx, image in enumerate(images or []):
         image_bytes = image.get("bytes")
         if not image_bytes and image.get("base64"):
@@ -130,7 +146,7 @@ def describe_images(images: list[dict]) -> list[dict]:
         from learnova.ai.escalation import mode, ocr_is_weak, should_escalate
 
         if mode() != "always":                 # offline first: Tesseract, and Gemini only if its text is not readable
-            description = local_tesseract_ocr(image_bytes)
+            description = pre_ocr[idx] if idx in pre_ocr else local_tesseract_ocr(image_bytes)
             if not should_escalate("picture", ocr_is_weak(description or "")):
                 if description:
                     described_images.append({"index": image.get("index", idx), "description": description, "bytes": image_bytes})

@@ -210,20 +210,107 @@ def build_markdown(
 
 
 # ── Half 2: markdown → deck ───────────────────────────────────────────────────
+_ACRONYMS = {"ml", "nlp", "wsd", "pos", "hmm", "cyk", "ai", "ds", "ipcv", "bi", "cnn", "rnn", "lstm", "sql", "os", "dbms",
+             "iot", "ui", "ux", "api", "svm", "knn", "pca", "lda", "gan", "llm", "rl", "dl", "cv", "ir", "ie", "mt"}
+_SMALL = {"a", "an", "and", "as", "at", "by", "for", "in", "of", "on", "or", "the", "to", "vs", "with"}
+_GENERIC_WORD = r"(?:lecture|lec|notes?|slides?|ppt|deck|document|doc|handout|module|unit|chapter|part|week|lab|final|v\d+|\d+)"
+
+
+def _smart_case(name: str) -> str:
+    """"ml lab linear regression" -> "ML Lab Linear Regression"; words already capitalised are kept."""
+    import re as _re
+
+    words = name.split()
+    out = []
+    for i, w in enumerate(words):
+        core = w.lower().strip("()")
+        if core in _ACRONYMS or (2 <= len(core) <= 4 and core.isalpha() and not _re.search(r"[aeiouy]", core)):
+            out.append(w.upper())
+        elif any(c.isupper() for c in w):
+            out.append(w)
+        elif i and core in _SMALL:
+            out.append(w)
+        else:
+            out.append(w[:1].upper() + w[1:])
+    return " ".join(out)
+
+
+def _expand_acronym(acr: str, markdown: str) -> str:
+    """"wsd" + "... Word Sense Disambiguation (WSD) ..." -> "Word Sense Disambiguation"."""
+    import re as _re
+
+    n = len(acr)
+    if not (2 <= n <= 6 and acr.isalpha()):
+        return ""
+    pat = r"((?:[A-Za-z][\w-]*\s+){%d}[A-Za-z][\w-]*)\s*\(\s*%s\s*\)" % (n - 1, _re.escape(acr))
+    for m in _re.finditer(pat, markdown or "", flags=_re.I):
+        words = m.group(1).split()
+        if "".join(w[0] for w in words).lower() == acr.lower():
+            return " ".join(w[:1].upper() + w[1:] for w in words)
+    return ""
+
+
+def _title_like(head: str) -> bool:
+    """A heading that can name a whole deck: a few words of prose, not a number dump, code, prompt, a stub like
+    "The Lesk" or a generic label ("Module 4", "Contents", "Introduction")."""
+    import re as _re
+
+    words = head.split()
+    if _re.fullmatch(r"(?i)(?:(?:module|unit|chapter|part|lecture|week|section)\s*[\dIVX]+\W*)+|contents?|agenda|outline|"
+                     r"introduction|overview|index|syllabus|summary|references|thank you", head.strip()):
+        return False
+    if len(words) == 2 and words[0].lower() in {"the", "a", "an"}:
+        return False
+    return (2 <= len(words) <= 12 and len(head) <= 70 and not _re.search(r"[=|{}<>\[\]]|\d{3,}|\d+\.\d+", head)
+            and not _re.match(r"(?i)(enter|input|output|print|import|step|page|slide|figure|table|section)\b", head))
+
+
 def deck_title(source_name: str, markdown: str) -> str:
-    """A title for the deck: the file name without download copies "(3)", underscores and extensions; a file name that is
-    only a code or a generic word ("lecture", "notes", "slides") gives way to the document's first heading."""
+    """A title for the deck from the file name: download copies "(3)", underscores and extensions dropped, acronyms in
+    capitals. A bare acronym is spelled out from the document ("wsd" -> "Word Sense Disambiguation"); a name that is
+    only a code or a generic word ("lecture", "Module 5 slides") gives way to the document's first title-like heading,
+    and a topic word plus generic words ("lesk_lecture") to a heading that contains the topic word."""
     import re as _re
 
     name = _re.sub(r"\.(pdf|pptx?|docx?|md|txt)$", "", str(source_name or ""), flags=_re.I)
     name = _re.sub(r"\s*\(\d+\)\s*|_+", " ", name)
-    name = _re.sub(r"^\d+[.)]\s*", "", name).strip()
-    head = next((l.lstrip("#").strip() for l in (markdown or "").splitlines() if _re.match(r"#{1,2}\s+\S", l)), "")
-    head = _re.split(r"\s*[:–—-]\s+", head)[0].strip()
-    generic = not name or len(name) <= 3 or bool(_re.fullmatch(r"(?i)(lecture|notes?|slides?|module\s*\d*|unit\s*\d*|chapter\s*\d*|ppt|deck|document)[\w\s-]*", name))
-    if (generic or name.islower()) and head and len(head) <= 70:
-        return head
-    return name[:1].upper() + name[1:] if name else (head or "Lecture")
+    name = _re.sub(r"^\d+[.)]\s*", "", name)
+    name = _re.sub(r"\*\*|__|^#+\s*", "", name)                              # markdown marks are never part of a title
+    name = _re.sub(r"\s+", " ", name).strip(" -*")
+    heads =[l.lstrip("#").strip() for l in (markdown or "").splitlines() if _re.match(r"#{1,3}\s+\S", l)]
+    heads = [_re.sub(r"\*\*|__", "", h).strip() for h in heads]
+    titles = [_re.split(r"\s*:\s+", h)[0].strip() if len(h) > 70 else h for h in heads]
+    titles = [h.title() if h.isupper() else h for h in titles if _title_like(h)]
+    if name and " " not in name:
+        spelled = _expand_acronym(name, markdown)
+        if spelled:
+            return spelled
+    core = _re.sub(r"(?i)\b%s\b" % _GENERIC_WORD, " ", name)
+    core = _re.sub(r"[\s-]+", " ", core).strip()
+    if not core or _re.fullmatch(r"[A-Za-z]{0,3}\d+\w*", core):           # only generic words or a code ("S029")
+        return titles[0] if titles else (_smart_case(name) or "Lecture")
+    if len(core.split()) == 1 and core.lower() != name.lower():                # "lesk_lecture": a topic word + generic words
+        from collections import Counter as _Counter
+
+        spelled = _expand_acronym(core, markdown)                              # "wsd notes" -> the spelled-out acronym
+        if spelled:
+            return spelled
+        common = _Counter(titles).most_common(1)
+        if common and common[0][1] >= 4 and common[0][1] >= 0.15 * len(titles):   # the heading most slides carry
+            return common[0][0]
+        esc = _re.escape(core)
+        pairs = _re.findall(r"(?i)\b(%s(?:'s)?\s+[a-z]{4,}|[a-z]{4,}\s+%s)\b" % (esc, esc), markdown or "")
+        stop = _SMALL | {"this", "that", "with", "from", "which", "using", "uses", "where", "when", "what"}
+        pairs = [_re.sub(r"'s\b", "", p).lower() for p in pairs if not any(w.lower().rstrip("'s") in stop for w in p.split())]
+        lead = [p for p in pairs if p.startswith(core.lower())]                 # "Lesk algorithm" over "simplified Lesk"
+        if lead:
+            best, n = _Counter(lead).most_common(1)[0]
+            if n >= 3:
+                return _smart_case(best)
+        hit = next((h for h in titles if len(h.split()) <= 4 and _re.match(r"(?i)(?:the\s+)?%s\b" % esc, h)), "")
+        if hit:
+            return hit
+    return _smart_case(name)
 
 
 def generate(
@@ -342,6 +429,16 @@ def generate(
                 result.chunks = chunks_from_pages(meta["slide_pages"])
                 logger.info("slide deck: %d slides kept page by page", len(result.chunks))
                 return len(result.chunks)
+        if meta.get("notebook"):                     # one notebook step per slide, code kept line by line
+            result.chunks = []
+            for i, u in enumerate(result.parsed_units):
+                ch = {"id": i, "title": u.get("title") or "Notebook", "text": u.get("text") or "", "source": "notebook"}
+                for key in ("image", "images"):
+                    if u.get(key):
+                        ch[key] = u[key]
+                result.chunks.append(ch)
+            logger.info("notebook: %d steps kept cell by cell", len(result.chunks))
+            return len(result.chunks)
         merged = merge_chunks_by_section(chunk_parsed_data(result.parsed_units))
 
         # A section that enumerates phases / methods / types where each item has
@@ -701,11 +798,14 @@ def generate(
 
     # Long tables become continuation slides (header repeated) before checkpoints are placed.
     try:
+        from learnova.pipeline.polish import name_parts
         from learnova.pipeline.table_pages import paginate_tables
 
-        _added = paginate_tables(result.improved)
-        if _added:
-            logger.info("table pagination: +%d continuation slide(s)", _added)
+        if not _preserve:                                  # preserve mode split its tables before the polish pass
+            _added = paginate_tables(result.improved)
+            if _added:
+                logger.info("table pagination: +%d continuation slide(s)", _added)
+        name_parts(result.improved)                        # parts are named, never "(2/5)" / "(continued)"
     except Exception:
         logger.exception("table pagination failed")
 

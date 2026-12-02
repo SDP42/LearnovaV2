@@ -430,11 +430,24 @@ async def create_job(
         from learnova.parsers.markdown_converter import MarkdownDocument
 
         try:
-            md = ti.docx_to_markdown(payload) if suffix == ti.DOCX_SUFFIX else (
-                ti.decode_text(payload) if suffix != ".txt" else ti.plain_text_to_markdown(ti.decode_text(payload)))
-            if not md.strip():
-                raise ValueError("no text found")
-            doc = from_typed_text(md, source_name=pathlib.Path(file.filename or "document").stem)
+            if suffix == ti.DOCX_SUFFIX:
+                # The same Word reader as every other path (headings, bold-line sections, pictures), so an upload gives
+                # the deck the samples and the batch tools give — not a flat text dump under the file's name.
+                from learnova.parsers.markdown_converter import convert_to_markdown
+
+                with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+                    tmp.write(payload)
+                try:
+                    doc = convert_to_markdown(tmp.name, source_name=file.filename or "document.docx")
+                finally:
+                    pathlib.Path(tmp.name).unlink(missing_ok=True)
+                if not (doc.markdown or "").strip():
+                    raise ValueError("no text found")
+            else:
+                md = ti.decode_text(payload) if suffix != ".txt" else ti.plain_text_to_markdown(ti.decode_text(payload))
+                if not md.strip():
+                    raise ValueError("no text found")
+                doc = from_typed_text(md, source_name=pathlib.Path(file.filename or "document").stem)
             doc.source_type = suffix.lstrip(".")
             job._markdown_doc, job.markdown, job.status, job.source_type = doc, doc.markdown, "awaiting_review", doc.source_type
             job.progress = 1.0 / len(STAGES)
@@ -629,6 +642,18 @@ def get_deck(job_id: str, user_id: str = Depends(current_user)) -> JSONResponse:
     )
 
 
+def _disposition(filename: str) -> str:
+    """A Content-Disposition header that survives any deck title. HTTP headers are Latin-1, so a curly quote or a
+    non-English letter in the title ("User\u2019s") crashed the download with a 500 and left the preview spinning;
+    the name goes as an ASCII fallback plus the UTF-8 form (RFC 6266 / 5987) that browsers prefer."""
+    import unicodedata
+    from urllib.parse import quote
+
+    ascii_name = unicodedata.normalize("NFKD", filename).encode("ascii", "ignore").decode()
+    ascii_name = re.sub(r'[^A-Za-z0-9._ -]+', "", ascii_name).strip() or "Learnova_deck"
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename, safe='')}"
+
+
 def _artifact_response(data: bytes, artifact: str, stem: str) -> Response:
     if artifact == "pptx":
         return Response(
@@ -637,14 +662,14 @@ def _artifact_response(data: bytes, artifact: str, stem: str) -> Response:
                 "application/vnd.openxmlformats-officedocument.presentationml.presentation"
             ),
             headers={
-                "Content-Disposition": f'attachment; filename="Learnova_Visual_{stem}.pptx"'
+                "Content-Disposition": _disposition(f"Learnova_Visual_{stem}.pptx")
             },
         )
     return Response(
         content=data,
         media_type="text/html",
         headers={
-            "Content-Disposition": f'attachment; filename="Learnova_Interactive_{stem}.html"'
+            "Content-Disposition": _disposition(f"Learnova_Interactive_{stem}.html")
         },
     )
 
@@ -930,7 +955,7 @@ def export_study_pack(deck_id: str, kind: str, user_id: str = Depends(current_us
     media, ext = _EXPORTS[kind]
     stem = re.sub(r"[^A-Za-z0-9_-]+", "_", pathlib.Path(title).stem)[:40] or "deck"
     return Response(content=body.encode("utf-8-sig") if ext == "csv" else body.encode("utf-8"), media_type=f"{media}; charset=utf-8",
-                    headers={"Content-Disposition": f'attachment; filename="{stem}_{kind}.{ext}"'})
+                    headers={"Content-Disposition": _disposition(f"{stem}_{kind}.{ext}")})
 
 
 @app.get("/api/decks/{deck_id}/narration")
@@ -1005,7 +1030,7 @@ def download_deck_explainer(deck_id: str, slide: int, user_id: str = Depends(cur
     ex = Explainer.from_dict(match["explainer"])
     stem = re.sub(r"[^A-Za-z0-9_-]+", "_", f"{pathlib.Path(record.get('title') or 'deck').stem}_slide{slide + 1}")[:60]
     return Response(content=explainer_html(ex, None, match.get("title", "")).encode("utf-8"), media_type="text/html; charset=utf-8",
-                    headers={"Content-Disposition": f'attachment; filename="{stem}_explainer.html"'})
+                    headers={"Content-Disposition": _disposition(f"{stem}_explainer.html")})
 
 
 # ── Interactive labs ──────────────────────────────────────────────────────────

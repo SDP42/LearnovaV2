@@ -34,6 +34,7 @@ def _wc(s: str) -> int:
 
 
 def _clean_line(l: str) -> str:
+    l = re.sub(r"\*\*(.+?)\*\*|__(.+?)__", lambda m: m.group(1) or m.group(2), l)   # Word bold "**A corpus**": the words, not the marks
     return re.sub(r"^\s*(?:[-*•▪◦]|\d+[.)])\s+", "", l).strip()
 
 

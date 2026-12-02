@@ -160,7 +160,7 @@ def attach_prompts(entries: List[dict]) -> int:
         except Exception:
             fam = ""
         q = _THINK.get(fam, "Explain {topic} in your own words, in one sentence.") if fam != "REFERENCES" else ""
-        topic = re.sub(r"\s*\((?:\d+/\d+|continued)\)\s*$", "", str(imp.get("source_title") or imp.get("title") or "this idea")).strip()
+        topic = re.sub(r"\s*\((?:\d+\s*/\s*\d+|continued)\).*$", "", str(imp.get("source_title") or imp.get("title") or "this idea")).strip()
         topic = topic if len(topic.split()) <= 7 else "this idea"
         if q:
             imp["think"] = q.replace("{topic}", topic[:1].lower() + topic[1:] if topic != topic.upper() else topic)
@@ -200,7 +200,7 @@ def summary_slide(entries: List[dict], minimum_slides: int = 3, max_items: int =
             continue
         seen.add(key)
         lead = _lead(e)
-        title = re.sub(r"\s*\(\d+/\d+\)$", "", str(imp.get("title") or key)).strip()
+        title = re.sub(r"\s*\((?:\d+\s*/\s*\d+|continued)\).*$", "", str(imp.get("title") or key)).strip()   # "Homonymy (2/2): S" -> "Homonymy"
         if lead and title:
             picks.append((title, lead))
     if len(picks) < minimum_picks:
@@ -245,6 +245,19 @@ def activity_slide(entries: List[dict], gl: Dict[str, Tuple[str, int]], pairs: i
     return 1
 
 
+def _label(t: str, n: int = 44) -> str:
+    """An agenda label of at most ``n`` characters that never ends mid-word: a long "Topic: subtitle" keeps its topic,
+    anything else is cut at the last whole word ("…method for word-s" was the old cut)."""
+    t = t.strip()
+    if len(t) <= n:
+        return t
+    head = t.split(":", 1)[0].strip()
+    if ":" in t and 2 <= len(head) <= n:
+        return head
+    cut = t[:n + 1].rsplit(" ", 1)[0].rstrip(",;:–—-")
+    return (cut if cut else t[:n]) + "…"
+
+
 def agenda_slide(entries: List[dict], minimum_sections: int = 4, max_items: int = 8) -> int:
     """An opening "Agenda" roadmap: the deck's own section titles, in order."""
     import copy
@@ -268,7 +281,7 @@ def agenda_slide(entries: List[dict], minimum_sections: int = 4, max_items: int 
     base["original"].pop("image", None)
     base["improved"] = {"layout_type": "FLOWCHART", "title": "Agenda", "bullets": titles, "takeaway": "", "verbatim": [], "is_agenda": True,
                         "visual_data": {"family": "PROCESS_LINEAR", "variant": "flowchart", "forced": True, "source": "rules",
-                                        "data": {"stages": [{"label": t[:44], "detail": ""} for t in titles], "agenda": True}}}
+                                        "data": {"stages": [{"label": _label(t), "detail": ""} for t in titles], "agenda": True}}}
     entries.insert(0, base)
     return 1
 

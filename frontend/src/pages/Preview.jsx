@@ -456,7 +456,7 @@ export default function Preview() {
                           i === selected ? "bg-[#C2502A] text-white" : "bg-[#F3E6DA] text-[#715A4E]"
                         )}
                       >
-                        {i + 1}
+                        {i + 2}
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="line-clamp-2 text-[12.5px] font-semibold leading-4 text-[#402B25]">
@@ -519,8 +519,9 @@ export default function Preview() {
 
             <div className="px-4 pb-6">
               <p className="t-meta mb-3 font-semibold uppercase tracking-wide">
-                {editing ? "Editing slide" : "Slide"} {selected + 1}
-                {slides.length ? ` of ${slides.length}` : ""}
+                {/* numbered like the deck itself: the cover is slide 1 */}
+                {editing ? "Editing slide" : "Slide"} {selected + 2}
+                {slides.length ? ` of ${slides.length + 1}` : ""}
               </p>
 
               <TabsContent value="design" className="mt-0 flex flex-col gap-4">

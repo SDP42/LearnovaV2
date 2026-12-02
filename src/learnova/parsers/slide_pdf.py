@@ -21,6 +21,7 @@ from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
 from learnova.logging_config import logger
+from learnova.parsers.pdf_images import extract_flat, is_blank, placed_images
 
 _GLYPHS = set("➔→➢➤►▶◆◇■□▪▫●○•◦‣⁃–—-*»✓✔❖➜➝➞➡⮚➧◘◙")
 _SYMBOL_FONTS = re.compile(r"wingdings|symbol|courier|pmincho|dingbats|webdings", re.I)
@@ -132,6 +133,24 @@ def _join_spans(spans) -> str:
     return out
 
 
+_TRACKED = re.compile(r"^(?:\S {1,2}){3,}\S$")
+
+
+def _untrack(raw: str) -> str:
+    """Letter-spaced kicker text ("P A R T  1  ·  T H E  S T O R Y"): letters are one space apart and words two, so
+    "PART 1 · THE STORY". Ordinary text is returned unchanged."""
+    s = raw.strip()
+    if not _TRACKED.match(s):
+        return raw
+    chars = s.replace(" ", "")
+    letters = [c for c in chars if c.isalpha()]
+    if (len(chars) < 3 or re.search(r"[=+*/<>^]", chars) or not letters
+            or sum(c.isupper() for c in letters) < 0.8 * len(letters)):   # kickers are capitals; "x = a + b" is maths
+        return raw
+    words = re.split(r" {2,}", s)
+    return " ".join(w.replace(" ", "") for w in words)
+
+
 def _page_lines(page) -> List[_Line]:
     out: List[_Line] = []
     for b in page.get_text("dict")["blocks"]:
@@ -141,7 +160,7 @@ def _page_lines(page) -> List[_Line]:
             spans = [s for s in l["spans"] if s["text"].strip()]
             if not spans:
                 continue
-            text = _fix_glued(re.sub(r"\s+", " ", _clean_text(_join_spans(l["spans"]))).strip())
+            text = _fix_glued(re.sub(r"\s+", " ", _clean_text(_untrack(_join_spans(l["spans"])))).strip())
             s0 = spans[0]
             size = max(s["size"] for s in spans)
             bold = any(s["flags"] & 16 or "bold" in s["font"].lower() for s in spans)
@@ -362,7 +381,7 @@ def _tables(page) -> List[Dict[str, Any]]:
 def _figures(doc, page, H: float, W: float, decor: Optional[set] = None) -> List[Dict[str, Any]]:
     figs = []
     try:
-        infos = page.get_image_info(xrefs=True)
+        infos = placed_images(page)
     except Exception:
         infos = []
     for info in infos:
@@ -370,12 +389,18 @@ def _figures(doc, page, H: float, W: float, decor: Optional[set] = None) -> List
         area = max(0.0, (x1 - x0) * (y1 - y0)) / (W * H)
         if area >= 0.06 and info.get("xref") and info.get("xref") not in (decor or set()):
             try:
-                img = doc.extract_image(info["xref"])
+                img = extract_flat(doc, info["xref"])
             except Exception:
                 continue
             if img and img.get("image"):
-                figs.append({"bbox": (x0, y0, x1, y1), "area": area, "bytes": img["image"], "ext": img.get("ext", "png"),
-                             "w": img.get("width", 0), "h": img.get("height", 0)})
+                fig = {"bbox": (x0, y0, x1, y1), "area": area, "bytes": img["image"], "ext": img.get("ext", "png"),
+                       "w": img.get("width", 0), "h": img.get("height", 0)}
+                if is_blank(fig["bytes"]):                       # mask we could not apply: take what the page shows
+                    shot = _render_clip(page, (x0, y0, x1, y1))
+                    if not shot or is_blank(shot["bytes"]):
+                        continue
+                    fig.update(bytes=shot["bytes"], ext="png", w=shot["w"], h=shot["h"])
+                figs.append(fig)
     figs.sort(key=lambda f: -f["area"])
     return figs
 
@@ -521,7 +546,7 @@ def read_slide_pdf(path: str, ocr: bool = True, previews: Optional[bool] = None)
     for page in doc:
         # pictures actually drawn on the page — exporters such as LibreOffice list every image in a shared resource dict
         try:
-            drawn = {i.get("xref") for i in page.get_image_info(xrefs=True) if i.get("xref")}
+            drawn = {i["xref"] for i in placed_images(page)}
         except Exception:
             drawn = {i[0] for i in page.get_images()}
         for xr in drawn:
