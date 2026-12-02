@@ -277,7 +277,9 @@ def deck_title(source_name: str, markdown: str) -> str:
     name = _re.sub(r"^\d+[.)]\s*", "", name)
     name = _re.sub(r"\*\*|__|^#+\s*", "", name)                              # markdown marks are never part of a title
     name = _re.sub(r"\s+", " ", name).strip(" -*")
-    heads =[l.lstrip("#").strip() for l in (markdown or "").splitlines() if _re.match(r"#{1,3}\s+\S", l)]
+    if name.isupper() and len(name) > 5 and " " in name:                    # a cover in capitals: "SYNTAX ANALYSIS"
+        name = name.title()
+    heads = [l.lstrip("#").strip() for l in (markdown or "").splitlines() if _re.match(r"#{1,3}\s+\S", l)]
     heads = [_re.sub(r"\*\*|__", "", h).strip() for h in heads]
     titles = [_re.split(r"\s*:\s+", h)[0].strip() if len(h) > 70 else h for h in heads]
     titles = [h.title() if h.isupper() else h for h in titles if _title_like(h)]
