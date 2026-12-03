@@ -67,3 +67,15 @@ def test_letter_spaced_kicker_rejoined():
 def test_table_takeaway_is_not_a_row_count():
     assert takeaway_for("COMPARE_TABLE", {"kind": "table", "rows": [["X 1", "5"]] * 4, "headers": ["X 1", "5"]}) == ""
     assert takeaway_for("STAT_TILES", {"tiles": [{"value": "3", "label": "p a r t · w"}]}) == ""
+
+
+def test_a_sentence_split_onto_its_own_bullet_is_rejoined():
+    from learnova.parsers.slide_pdf import _broken_off
+
+    assert _broken_off("changes a smaller number of tags (some of which might be previously", "changed tags)")
+    assert _broken_off("to understand sentences, paragraphs, or whole documents,", "by analyzing their structure")
+    assert not _broken_off("Tagging is hard.", "because words are ambiguous")          # the first one is finished
+    assert not _broken_off("A → a, or", "terminal symbol")                              # grammar rules stay apart
+    assert not _broken_off("Now choose the", "drinkv")                                   # a lone diagram label
+    assert not _broken_off("“drink” and “milk” and", "compute node with")                # two label fragments
+    assert not _broken_off("Types of", "Nouns")                                          # a capital starts a new point

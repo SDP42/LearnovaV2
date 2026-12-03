@@ -456,9 +456,20 @@ def _flow(c: _Canvas, items: List[Tuple[str, str]], cyclic: bool = False, foot_t
     return True
 
 
+def _unique_steps(rows):
+    """Steps with text, each once: a plan that carried the slide's lines twice drew "1 2 3 4 1 2 3 4"."""
+    out, seen = [], set()
+    for r in rows:
+        key = " ".join(str(r.get("step", "")).lower().split())
+        if key and key not in seen:
+            seen.add(key)
+            out.append(r)
+    return out
+
+
 def _worked(c: _Canvas, data) -> bool:
     rows = data.get("rows") or [{"step": s, "reason": ""} for s in (data.get("steps") or [])]
-    rows = [r for r in rows if str(r.get("step", "")).strip()][:8]
+    rows = _unique_steps(rows)[:8]
     if len(rows) < 2:
         return False
     n = len(rows)

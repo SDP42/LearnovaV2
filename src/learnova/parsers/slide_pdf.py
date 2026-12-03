@@ -432,6 +432,24 @@ _TITLE_GLYPH = re.compile(r"^[\s\uf000-\uf8ff•●▪◦‣➢➤►▶■□�
 _CONT_VERB = re.compile(r"^(?:means|mean|is|are|refers to|implies|indicates|represents|occurs|happens|describes|denotes)\b")
 
 
+_DANGLING_END = re.compile(
+    r"(?:\b(?:a|an|the|of|to|and|or|by|with|for|in|on|at|from|which|that|be|is|are|was|were|been|previously|"
+    r"some|than|as|into|its|their)|[,(\-–])$", re.I)
+
+
+def _broken_off(prev: str, text: str) -> bool:
+    """``text`` is the tail of the sentence in ``prev`` that the slide put on its own bullet: it starts in lower case
+    and either closes a bracket ``prev`` left open, or ``prev`` stops on a word no sentence ends with."""
+    prev, text = prev.rstrip(), text.strip()
+    if not prev or not text or not text[:1].islower() or _SENT_END.search(prev):
+        return False
+    if re.search(r"[→|=]", prev + text):            # grammar rules and formulas are not prose
+        return False
+    if prev.count("(") > prev.count(")") and text.count(")") > text.count("("):
+        return True
+    return bool(_DANGLING_END.search(prev)) and not _DANGLING_END.search(text) and 2 <= len(text.split()) <= 12
+
+
 def _tidy_items(items: List[Dict[str, Any]], title: str) -> List[Dict[str, Any]]:
     """A bullet that continues the title ("Low variance:" / "means that the model…") becomes the full sentence;
     the same bullet twice on one slide (diagram labels drawn twice) is kept once."""
@@ -445,6 +463,12 @@ def _tidy_items(items: List[Dict[str, Any]], title: str) -> List[Dict[str, Any]]
                 continue
             if title and not out:
                 text = f"{title} {text}"
+        if out and out[-1].get("level", 0) == it.get("level", 0) and _broken_off(out[-1]["text"], text):
+            # the author pressed Enter mid-sentence, so the slide shows "…(some of which might be previously" and a
+            # new bullet "changed tags)"; put the sentence back together
+            out[-1] = dict(out[-1], text=f"{out[-1]['text'].rstrip()} {text.lstrip()}")
+            seen.add(_norm(out[-1]["text"]))
+            continue
         key = _norm(text)
         if key and key in seen:
             continue
@@ -704,6 +728,30 @@ def read_slide_pdf(path: str, ocr: bool = True, previews: Optional[bool] = None)
     return {"pages": pages, "title": deck_title, "subtitle": subtitle}
 
 
+_AGENDA = re.compile(r"(?i)^\s*(contents?|table of contents|agenda|outline|topics?( covered)?|syllabus|overview|plan)\s*:?\s*$")
+
+
+def _tidy_text(text: str) -> str:
+    """Typing slips: a space before a comma ("class , dept"), a missing one after it, shouting "!!!!!" / "???".
+    Code and formulas ("a[i],a[j]=…", "range(i+1,n)") are left exactly as typed."""
+    if re.search(r"[=\[\]{}]|\bfor\s+\w+\s+in\b|\w\(\w*,\w", text):
+        return text
+    text = re.sub(r"\s+([,;:!?])", r"\1", text)
+    text = re.sub(r"(?<=[A-Za-z]),(?=[A-Za-z0-9])", ", ", text)
+    text = re.sub(r"([!?])[!?]+", r"\1", text)
+    return re.sub(r"\s{2,}", " ", text).strip()
+
+
+def _agenda_items(title: str, items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """An agenda typed as one comma-separated line becomes one bullet per topic."""
+    if not _AGENDA.match(title or "") or len(items) != 1:
+        return items
+    parts = [x.strip(" .") for x in re.split(r",\s*|;\s*|\s+and\s+(?=[^,]*$)", items[0]["text"]) if x.strip(" .")]
+    if len(parts) >= 4 and all(len(x.split()) <= 6 for x in parts):
+        return [{"level": items[0]["level"], "text": x[:1].upper() + x[1:]} for x in parts]
+    return items
+
+
 def pages_to_markdown(pages: List[Dict[str, Any]]) -> str:
     """Nested markdown, one ``##`` section per slide; consecutive slides with one title are numbered (1/3), (2/3)…"""
     out: List[str] = []
@@ -714,10 +762,11 @@ def pages_to_markdown(pages: List[Dict[str, Any]]) -> str:
         t = titles[i]
         if not t:                                    # a slide without its own heading continues the previous one
             t = next((titles[j] for j in range(i - 1, -1, -1) if titles[j]), "Slide " + str(i + 1))
+        t = _tidy_text(t)
         out.append(f"## {t}")
         out.append("")
-        for it in p["items"]:
-            out.append("  " * it["level"] + "- " + it["text"])
+        for it in _agenda_items(t, p["items"]):
+            out.append("  " * it["level"] + "- " + _tidy_text(it["text"]))
         for lab in p.get("labels") or []:
             out.append(f"- {lab}")
         for rows in p["tables"]:

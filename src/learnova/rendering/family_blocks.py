@@ -203,6 +203,17 @@ def _definition(data: Dict[str, Any], theme) -> Optional[str]:
     )
 
 
+def _unique_steps(rows):
+    """Steps with text, each once: a plan that carried the slide's lines twice drew "1 2 3 4 1 2 3 4"."""
+    out, seen = [], set()
+    for r in rows:
+        key = " ".join(str(r.get("step", "")).lower().split())
+        if key and key not in seen:
+            seen.add(key)
+            out.append(r)
+    return out
+
+
 def _worked_example(data: Dict[str, Any], theme) -> Optional[str]:
     """
     A problem solved one line at a time. Every line carries ``data-build`` so
@@ -211,7 +222,7 @@ def _worked_example(data: Dict[str, Any], theme) -> Optional[str]:
     derivation grows. Optional per-line reason in a right column.
     """
     rows = data.get("rows") or [{"step": s, "reason": ""} for s in (data.get("steps") or [])]
-    rows = [r for r in rows if str(r.get("step", "")).strip()][:14]
+    rows = _unique_steps(rows)[:14]
     if len(rows) < 2:
         return None
     problem = _esc(str(data.get("problem", "")))

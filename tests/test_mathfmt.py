@@ -27,3 +27,11 @@ def test_pseudocode_is_one_indented_algorithm():
 def test_equation_run_keeps_only_equations():
     d = decide("Cost", "- J = (1/2m) Σ (h - y)^2\n- dJ/dw = (1/m) Σ (h - y) x\n- dJ/db = (1/m) Σ (h - y)\n- J = (1/2m) Σ (h - y)^2")
     assert d.family == "ALGORITHM" and len(d.data["lines"]) == 3
+
+
+def test_a_sentence_with_a_formula_is_not_typeset_as_maths():
+    from learnova.visuals.mathfmt import looks_like_equation as eq
+
+    assert eq("T(n) = 2T(n/2) + n") and eq("y = mx + c") and eq("x^2 + 2x + 1 = 0") and eq("NPV = Σ CF/(1+r)^t − I0")
+    assert not eq("by master theorem a=2, b=2, f(n)=n")          # was typeset as "bymastertheorema = 2"
+    assert not eq("so T(n) = O(n log n)")

@@ -970,9 +970,22 @@ def _convert_to_markdown_impl(
             from learnova.parsers.slide_pdf import pages_to_markdown, read_slide_pdf
 
             deck = read_slide_pdf(slide_pdf_path)
+            if deck:
+                from learnova.parsers.pptx_reconcile import drop_repeats, reconcile
+
+                if ext == ".pptx":
+                    try:
+                        reconcile(deck["pages"], str(file_path))
+                    except Exception:
+                        logger.warning("pptx reconcile failed — keeping the rendered reading", exc_info=True)
+                drop_repeats(deck["pages"])
             if deck and sum(1 for p in deck["pages"] if p["items"] or p["tables"] or p["figure"]) >= 3:
                 md = pages_to_markdown(deck["pages"])
                 if md.strip():
+                    from learnova.parsers.slide_pdf import _tidy_text
+
+                    deck["title"] = re.sub(r"\s*!+", "", _tidy_text(deck.get("title") or ""))   # a cover never shouts
+                    deck["subtitle"] = _tidy_text(deck.get("subtitle") or "")
                     logger.info("%s is a slide deck PDF — structured page-per-slide reader (%d pages)", name, len(deck["pages"]))
                     try:
                         from learnova.analysis.source_dna import from_pdf as _dna

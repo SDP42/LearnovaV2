@@ -364,10 +364,27 @@ def _add_inline_quiz(slide, quiz: dict, theme: ColorPalette, has_takeaway: bool)
         para.font.color.rgb = theme.text_rgb
 
 
+_ODD_DASH = str.maketrans({"\u2010": "-", "\u2011": "-", "\u2012": "-", "\u00ad": "", "\u200b": ""})
+
+
+def _plain_dashes(o):
+    """Non-breaking / soft hyphens and zero-width spaces (common in AI text) are missing from the slide fonts and
+    printed as a box ("real\u25a1world"); plain hyphens print everywhere. Text strings only, bytes left alone."""
+    if isinstance(o, str):
+        return o.translate(_ODD_DASH)
+    if isinstance(o, list):
+        return [_plain_dashes(x) for x in o]
+    if isinstance(o, dict):
+        return {k: (v if isinstance(v, (bytes, bytearray)) else _plain_dashes(v)) for k, v in o.items()}
+    return o
+
+
 def build_pptx(slides_data: list[dict], topic_title: str = "Learnova Presentation",
                theme_id: str = "auto", theme_spec: dict | None = None,
                deck_plan=None) -> bytes:
     reset_groups()
+    slides_data = _plain_dashes(slides_data)
+    topic_title = _plain_dashes(topic_title)
     theme = resolve_theme(topic_title, theme_id, theme_spec)
 
     # Deck Director → per-slide speaker notes (the PPTX notes pane). Best-effort.

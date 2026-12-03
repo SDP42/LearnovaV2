@@ -209,7 +209,7 @@ def summary_slide(entries: List[dict], minimum_slides: int = 3, max_items: int =
         step = len(picks) / max_items
         picks = [picks[int(i * step)] for i in range(max_items)]
     base = copy.deepcopy(content[0])
-    lines = [f"{t[:38]}: {l}" for t, l in picks]
+    lines = [f"{_label(t, 38)}: {l}" for t, l in picks]       # never "Sorting is used in datab: …"
     base["original"] = {**(base.get("original") or {}), "text": "\n".join(lines), "title": "Key takeaways"}
     base["original"].pop("image", None)
     base["improved"] = {"layout_type": "MINIMAL_TEXT", "title": "Key takeaways", "bullets": lines, "takeaway": "", "verbatim": [],

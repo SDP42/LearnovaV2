@@ -363,6 +363,29 @@ def _dedupe_items(data: Any) -> Any:
 _LLM_EXPLAINERS = {"n": 0}       # model-written explainers in the deck being planned (capped per deck)
 
 
+def _chart_grounded(data, source: str) -> bool:
+    """Every number an AI-proposed chart plots is written in the slide as a number of its own. Exponents and the
+    insides of O(…) are not values: "Worst case O(n^2), best O(n)" must not become a bar chart of 2 and 1."""
+    text = re.sub(r"[ΘΩO]\s*\([^)]*\)|\^\s*\(?[\w.+-]+\)?|[²³]", " ", str(source or ""))
+    stated = {float(x.replace(",", "")) for x in re.findall(r"(?<![\w.])-?\d[\d,]*(?:\.\d+)?", text)}
+    vals = []
+
+    def walk(o):
+        if isinstance(o, bool):
+            return
+        if isinstance(o, (int, float)):
+            vals.append(float(o))
+        elif isinstance(o, dict):
+            for v in o.values():
+                walk(v)
+        elif isinstance(o, (list, tuple)):
+            for v in o:
+                walk(v)
+
+    walk(data)
+    return bool(vals) and all(any(abs(v - s) <= max(1e-6, abs(s) * 0.01) for s in stated) for v in vals)
+
+
 def plan_deck(final_deck: List[Dict[str, Any]]) -> DeckPlan:
     """Produce the full DeckPlan for a finished deck."""
     _LLM_EXPLAINERS["n"] = 0
@@ -488,6 +511,8 @@ def plan_deck(final_deck: List[Dict[str, Any]]) -> DeckPlan:
         engine_conf = vd.confidence
         user_forced = bool(vdata and vdata.get("forced"))
         llm_data = bool(vdata and vdata.get("data") and vdata.get("source") == "llm" and vdata.get("family"))
+        if llm_data and str(vdata.get("family", "")).startswith("CHART") and not _chart_grounded(vdata["data"], vms_source):
+            llm_data = False      # an AI chart of numbers the slide never states (O(n^2) charted as "2") is dropped
         if llm_data and not user_forced and not hard_layout:
             family, variant, data = vdata["family"], vdata.get("variant", "llm"), vdata["data"]
             treatment = _FAMILY_TO_TREATMENT.get(family, family)

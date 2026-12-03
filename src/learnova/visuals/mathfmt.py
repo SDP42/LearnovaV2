@@ -164,9 +164,25 @@ def parse(text: str) -> Node:
     return _P(_tok(text)).row()
 
 
+_MATH_WORDS = {"log", "ln", "lg", "exp", "sin", "cos", "tan", "sec", "csc", "cot", "sinh", "cosh", "tanh", "max", "min",
+               "lim", "sqrt", "det", "mod", "gcd", "lcm", "arg", "argmax", "argmin", "sup", "inf", "dx", "dy", "dt", "dz",
+               "var", "cov", "softmax", "sigmoid", "relu", "tr", "rank", "deg"}
+
+
+_SHORT_WORDS = {"so", "by", "of", "is", "to", "in", "on", "at", "if", "as", "be", "we", "an", "or", "it", "no", "do", "up"}
+
+
 def looks_like_equation(text: str) -> bool:
+    """A formula, not a sentence with a formula in it. Typesetting "by master theorem a=2, b=2" as maths glued the
+    words together ("bymastertheorema = 2"), so any ordinary lower-case word keeps the line as text."""
     t = (text or "").strip()
-    return 0 < len(t) <= 160 and bool(re.search(r"[=≤≥≈∝]|\^|_|√|Σ|∑|∫|\b(?:sqrt|log|exp)\(", t)) and len(re.findall(r"[A-Za-z]{4,}", t)) <= 4
+    if not (0 < len(t) <= 160 and re.search(r"[=≤≥≈∝]|\^|_|√|Σ|∑|∫|\b(?:sqrt|log|exp)\(", t)):
+        return False
+    if len(re.findall(r"[A-Za-z]{4,}", t)) > 4:
+        return False
+    prose = [w for w in re.findall(r"(?<![A-Za-z_\\])[a-z]{2,}(?![A-Za-z_(])", t)
+             if w not in _MATH_WORDS and (len(w) >= 3 or w in _SHORT_WORDS)]                  # "mx" in y = mx + c is maths
+    return not prose
 
 
 # ── MathML ──────────────────────────────────────────────────────────────────

@@ -28,3 +28,10 @@ def test_no_slide_is_ever_plain_text_and_nothing_is_lost():
     a = build_analysis(res)["summary"]
     assert a["visual_coverage_after_pct"] == 100
     assert a["fact_retention_pct"] >= 90
+
+
+def test_each_complexity_is_named_by_the_phrase_next_to_it():
+    from learnova.visuals.engine import prose_facts
+
+    facts = {f["value"]: f["label"] for f in prose_facts(["Worst case : O(n^2) , Best case : O(n) when already sorted"])}
+    assert facts == {"O(n²)": "Worst case", "O(n)": "Best case"}

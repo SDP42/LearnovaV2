@@ -113,7 +113,7 @@ def heading_for(sentence: str) -> str:
         if w.count("(") > w.count(")"):
             out = out[:k]
             break
-    while out and (out[-1].lower() in _STOP or out[-1].lower() in _DANGLE or out[-1].lower() in {"not", "also", "only", "very"}
+    while out and (out[-1].lower() in _STOP or out[-1].lower() in _DANGLE or out[-1].lower() in {"not", "also", "only", "very", "but", "and", "or", "yet", "nor", "so", "because", "while", "although", "than", "that", "which", "when", "if"}
                    or (out[-1].lower().endswith("ly") and len(out) > 1)):
         out.pop()
     return _cap(" ".join(out)) or short_label(sentence, 3)
@@ -1095,14 +1095,22 @@ def prose_facts(sents: List[str]) -> List[Dict[str, str]]:
     blob = " ".join(sents)
     for m in re.finditer(r"\bO\(([^)]{1,14})\)", blob):
         value = "O(" + m.group(1).replace("^2", "²").replace("^3", "³") + ")"
-        near = blob[max(0, m.start() - 48):m.start()].lower() + " | " + blob[m.end():m.end() + 36].lower()
-        label = "Complexity"
-        for pat, name in ((r"running time", "Running time"), (r"worst[- ]case", "Worst case"), (r"best[- ]case", "Best case"), (r"average", "Average time"),
-                          (r"extra (?:memory|space)", "Extra memory"), (r"\bspace\b|\bmemory\b", "Memory"), (r"\btime\b", "Time"), (r"\bsteps?\b", "Steps")):
-            hit = re.search(pat, near)
-            if hit:
-                label = name
-                break
+        before = re.split(r"[.;!?]\s", blob[max(0, m.start() - 48):m.start()].lower())[-1]   # its own sentence only
+        after = blob[m.end():m.end() + 36].lower()
+        label, best = "Complexity", None
+        pats = ((r"running time", "Running time"), (r"worst[- ]case", "Worst case"), (r"best[- ]case", "Best case"), (r"average", "Average time"),
+                (r"extra (?:memory|space)", "Extra memory"), (r"\bspace\b|\bmemory\b", "Memory"), (r"\btime\b", "Time"), (r"\bsteps?\b", "Steps"))
+        # the phrase nearest the value names it: in "Worst case: O(n^2), Best case: O(n)" O(n) is the best case
+        for rank, (pat, name) in enumerate(pats):
+            for h in re.finditer(pat, before):
+                d = (len(before) - h.end(), rank)
+                if best is None or d < best[0]:
+                    best, label = (d, name), name
+        if best is None:
+            for rank, (pat, name) in enumerate(pats):
+                h = re.search(pat, after)
+                if h and (best is None or (h.start(), rank) < best[0]):
+                    best, label = ((h.start(), rank), name), name
         if value not in seen:
             seen.add(value)
             out.append({"value": value, "label": label})
@@ -1520,6 +1528,8 @@ def _code_from_lines(text: str) -> Det:
 def det_code(title: str, text: str) -> Det:
     """Program text (often flattened by PDF export or OCR) is shown as code: statements split back onto lines in an editor
     panel with line numbers, a "what it does" note per statement, and the program's printed output in a separate console."""
+    if len(re.findall(r"(?im)^\s*[-•*]?\s*step\s*\d+\s*[:.)\-–]", text or "")) >= 3:
+        return None          # numbered "Step 1: …" lines are an algorithm in words — steps, not an editor panel
     lined = _code_from_lines(text or "")
     if lined:
         return lined
@@ -1549,7 +1559,7 @@ def det_code(title: str, text: str) -> Det:
     shown = code[:14]
     notes = [{"line": i + 1, "text": n} for i, x in enumerate(shown) if (n := _explain_stmt(x))][:8]
     out = [o[:90] for o in output[:3]] + ([f"… {len(output) - 4} more lines …", output[-1][:90]] if len(output) > 4 else output[3:4])
-    return ("ALGORITHM", "code", 0.94, {"label": f"{lang} code", "lines": [{"text": x[:100], "indent": 0} for x in shown],
+    return ("ALGORITHM", "code", 0.94, {"label": f"{lang} code", "lines": [{"text": x if len(x) <= 100 else x[:99].rstrip() + "…", "indent": 0} for x in shown],
                                          "notes": notes, "output": out, "more": max(0, len(code) - len(shown))},
             f"{hits} programming statements — an editor panel with line notes and the output in a console")
 
