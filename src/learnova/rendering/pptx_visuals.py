@@ -395,7 +395,7 @@ def _grid(c: _Canvas, items: List[Tuple[str, str]], numbered: bool = False, cols
 def _process(c: _Canvas, data, cyclic: bool, foot_text: str = "") -> bool:
     raw = data.get("stages") or data.get("steps") or []
     items = []
-    for st in raw[:8]:
+    for st in raw[:10 if data.get("agenda") else 8]:
         if isinstance(st, dict):
             items.append((str(st.get("label", "")), str(st.get("detail", ""))))
         else:

@@ -334,9 +334,19 @@ def _delatex_all(x: Any) -> Any:
 
 
 def _item_words(x: Any) -> set:
-    import json as _j
+    """The words an item says: its values only, never its field names ("label", "detail" made "Bubble sort" and
+    "Selection sort" look like repeats)."""
+    def vals(v: Any):
+        if isinstance(v, dict):
+            for y in v.values():
+                yield from vals(y)
+        elif isinstance(v, (list, tuple)):
+            for y in v:
+                yield from vals(y)
+        elif v is not None:
+            yield str(v)
 
-    return {w for w in re.findall(r"[a-z0-9]{3,}", _j.dumps(x, default=str).lower())} - {"the", "and", "are", "for", "with", "that"}
+    return {w for w in re.findall(r"[a-z0-9]{3,}", " ".join(vals(x)).lower())} - {"the", "and", "are", "for", "with", "that"}
 
 
 def _dedupe_items(data: Any) -> Any:

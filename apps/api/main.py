@@ -635,12 +635,21 @@ def get_deck(job_id: str, user_id: str = Depends(current_user)) -> JSONResponse:
 
     # Once saved, the library copy is the truth: an edit or a restored version re-renders it there, while the
     # job keeps the slides it was born with. Serving the job copy showed the old slides after every edit.
-    stored = deck_library.read_slides(user_id, job.id) if deck_library.get_deck(user_id, job.id) else None
+    record = deck_library.get_deck(user_id, job.id)
+    stored = deck_library.read_slides(user_id, job.id) if record else None
+    summary = job.result.summary()
+    try:
+        summary["title"] = _cover(user_id, job.id, record)[0] if record else ""
+    except Exception:
+        summary["title"] = ""
+    if not summary["title"]:
+        meta = ((job.result.final_deck or [{}])[0].get("deck_meta") or {}) if job.result.final_deck else {}
+        summary["title"] = meta.get("title") or job.result.source_name
     if stored and stored.get("slides"):
         return JSONResponse(
             {
                 "job_id": job.id,
-                "summary": job.result.summary(),
+                "summary": summary,
                 "slides": stored.get("slides", []),
                 "quizzes": stored.get("quizzes", job.result.quizzes),
                 "scores": stored.get("scores", job.result.scores),
@@ -649,7 +658,7 @@ def get_deck(job_id: str, user_id: str = Depends(current_user)) -> JSONResponse:
     return JSONResponse(
         {
             "job_id": job.id,
-            "summary": job.result.summary(),
+            "summary": summary,
             "slides": _slides_payload(job.result.final_deck),
             "quizzes": job.result.quizzes,
             "scores": job.result.scores,
@@ -961,6 +970,7 @@ def get_my_deck_slides(deck_id: str, user_id: str = Depends(current_user)) -> JS
             "job_id": deck_id,
             "summary": {
                 "source_name": record.get("title", ""),
+                "title": _cover(user_id, deck_id, record)[0],
                 "slide_count": record.get("slide_count", 0),
                 "quiz_count": record.get("quiz_count", 0),
                 "overall_score": record.get("overall_score", 0),

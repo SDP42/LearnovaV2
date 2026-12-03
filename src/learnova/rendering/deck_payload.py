@@ -165,6 +165,14 @@ def editable_to_final_deck(editable: List[dict],
             "improved": {**improved, **({"visual_data": vdata} if vdata else {})},
         }
         deck.append(entry)
+    # An agenda keeps its numbered list of items after an edit (the user's own family choice still wins)
+    try:
+        from learnova.pipeline.enrich import mark_source_agenda
+
+        mark_source_agenda([e for e, s in zip(deck, editable or [])
+                            if str((s or {}).get("family") or "").upper() in {"", "AUTO", "PROCESS_LINEAR", "FLOWCHART"}])
+    except Exception:
+        pass
     return deck
 
 

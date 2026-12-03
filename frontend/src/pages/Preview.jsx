@@ -335,7 +335,7 @@ export default function Preview() {
         </Button>
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <p className="t-card truncate" title={summary?.source_name || ""}>
-            {summary?.source_name || deck?.job_id || "Presentation"}
+            {summary?.title || summary?.source_name || deck?.job_id || "Presentation"}
           </p>
           <span className={cn("hidden shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-semibold sm:inline-flex", chip.cls)}>
             {chip.icon} {chip.text}

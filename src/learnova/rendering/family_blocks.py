@@ -137,6 +137,17 @@ def _stages(data: Dict[str, Any], theme, *, cyclic: bool) -> Optional[str]:
     stages = data.get("stages") or data.get("steps") or []
     if len(stages) < 3:
         return None
+    if data.get("agenda") and len(stages) >= 5:      # a contents list: every item, two numbered columns, no arrows
+        cells = "".join(
+            f'<div data-el="el.{i}" data-build="{i}" style="display:flex;align-items:center;gap:14px;background:{theme.card_bg_hex};'
+            f'border:1px solid {theme.primary_hex}22;border-radius:14px;padding:12px 16px;box-shadow:0 4px 12px {theme.primary_hex}12;">'
+            f'<span style="flex:none;width:32px;height:32px;border-radius:50%;background:{theme.primary_hex};color:{_on(theme)};'
+            f'display:grid;place-items:center;font-weight:800;font-size:1rem;line-height:1;">{i + 1}</span>'
+            f'<span style="font-weight:800;font-size:1.25rem;color:{theme.primary_hex};line-height:1.2;">'
+            f'{_esc(str(st.get("label", "")) if isinstance(st, dict) else str(st))}</span></div>'
+            for i, st in enumerate(stages[:10]))
+        return (f'<div style="display:grid;grid-template-columns:1fr 1fr;grid-auto-flow:row;gap:12px;margin-top:18px;'
+                f'min-height:380px;align-content:center;">{cells}</div>')
     items = stages[:8]
     n = len(items)
     arrow = "↻" if cyclic else "›"

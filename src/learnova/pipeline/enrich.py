@@ -327,7 +327,7 @@ def mark_source_agenda(entries: List[dict]) -> int:
         items = [x[:1].upper() + x[1:] for x in items]
         if len(items) < 2:
             continue
-        imp.update({"is_agenda": True, "title": "Agenda", "layout_type": "FLOWCHART",
+        imp.update({"is_agenda": True, "title": "Agenda", "layout_type": "FLOWCHART", "bullets": items[:10],
                     "visual_data": {"family": "PROCESS_LINEAR", "variant": "flowchart", "forced": True, "source": "rules",
                                     "data": {"stages": [{"label": _label(x), "detail": ""} for x in items[:10]], "agenda": True}}})
         n += 1

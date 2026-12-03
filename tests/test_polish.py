@@ -86,3 +86,48 @@ def test_bare_label_is_not_a_residual_note():
     from learnova.rendering.deck_director import _residual_notes
 
     assert _residual_notes("Example:", {"items": []}) == []
+
+
+def test_similar_short_items_are_not_dropped_as_repeats():
+    from learnova.rendering.deck_director import _dedupe_items
+
+    labels = ["What is sorting", "Bubble sort", "Selection sort", "Insertion sort", "Merge sort", "Quick sort"]
+    d = {"stages": [{"label": x, "detail": ""} for x in labels]}
+    assert [s["label"] for s in _dedupe_items(d)["stages"]] == labels
+    rep = {"steps": [{"label": "Split the array in half"}, {"label": "Sort each half"}, {"label": "Merge"}, {"label": "Split the array in half"}]}
+    assert len(_dedupe_items(rep)["steps"]) == 3
+
+
+def test_web_agenda_shows_all_ten_items():
+    from learnova.rendering.family_blocks import render_family_block
+    from types import SimpleNamespace as NS
+
+    labels = ["What is sorting", "Bubble sort", "Selection sort", "Insertion sort", "Merge sort", "Quick sort",
+              "Time complexity", "Comparison of all", "Applications", "Viva questions"]
+    out = render_family_block("PROCESS_LINEAR", {"stages": [{"label": x, "detail": ""} for x in labels], "agenda": True},
+                              NS(primary_hex="#1D4ED8", accent_hex="#F59E0B", text_hex="#111827", card_bg_hex="#FFFFFF",
+                                 subtext_hex="#6B7280", bg_hex="#FFFFFF"))
+    assert all(x in out for x in labels) and "›" not in out
+
+
+def test_agenda_survives_an_edit_rebuild():
+    from learnova.rendering.deck_payload import editable_to_final_deck
+
+    line = "what is sorting, bubble sort, selection sort, insertion sort, merge sort, quick sort"
+    d = editable_to_final_deck([{"title": "Agenda", "family": "PROCESS_LINEAR", "bullets": [line]},
+                                {"title": "Agenda", "family": "COMPARE_TABLE", "bullets": [line]}])
+    imp = d[0]["improved"]
+    assert imp["is_agenda"] and len(imp["visual_data"]["data"]["stages"]) == 6 and imp["bullets"][2] == "Selection sort"
+    assert not d[1]["improved"].get("is_agenda")        # the user's own choice of visual wins
+
+
+def test_definition_card_after_edit_uses_the_slide_sentence():
+    from learnova.rendering.deck_payload import editable_to_final_deck
+
+    b = ["Sorting is the process of arranging the elements of a list or array in a particular order which can be "
+         "either ascending order or descending order and it is one of the most fundamental operations in computer "
+         "science because many other algorithms like binary search require the data to be sorted first.",
+         "There are many sorting algorithms."]
+    d = editable_to_final_deck([{"title": "Sorting is the process of arranging the elements of a list", "family": "DEFINITION", "bullets": b}])
+    data = d[0]["improved"]["visual_data"]["data"]
+    assert data["term"] == "Sorting" and data["definition"].startswith("The process of arranging") and data["definition"].endswith("sorted first.")

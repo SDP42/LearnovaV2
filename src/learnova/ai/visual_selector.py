@@ -499,7 +499,17 @@ def build_family_data(bullets: List[str], family: str, f: "Features") -> Dict[st
         if not term:
             m = re.match(r"^([A-Z][\w \-]{1,40})\s+(is|are|refers|means)\b", b[0] if b else "")
             term = m.group(1).strip() if m else (f.title if hasattr(f, "title") else "")
-        return {"term": term, "definition": body, "notes": b[1:4]}
+        # The definition is the slide's own sentence: "Sorting is the process of …" gives "The process of …". A
+        # definition pulled from the title and the points run together ("…of a list Sorting is the process…req")
+        # is not used.
+        own = next((m for m in (re.match(rf"^{re.escape(term)}\s+(?:is|are|refers to|means)\s+(.+)$", x, re.I | re.S)
+                                for x in b if term) if m), None)
+        if own:
+            body = own.group(1).strip()
+            body = body[:1].upper() + body[1:]
+        elif body and not any(" ".join(str(body).split())[:60] in " ".join(x.split()) for x in b):
+            body = b[0] if b else body
+        return {"term": term, "definition": body, "notes": [x for x in b[1:4] if x != body]}
 
     if family == "QUOTE":
         m = re.search(r"[\"“]([^\"”]{10,})[\"”]", f.text)
