@@ -54,6 +54,10 @@ class DeckRecord:
     has_pptx: bool = False
     has_html: bool = False
     source_type: str = ""
+    # The cover the pipeline chose ("Module 3: Syntax Analysis", "By Tina D'abreo"); ``title`` stays the file name.
+    # An edit re-renders from these, so the cover and an "auto" theme don't fall back to the file name.
+    deck_title: str = ""
+    deck_subtitle: str = ""
     stages: List[dict] = field(default_factory=list)
     version: int = 1
     versions: List[dict] = field(default_factory=list)  # [{v, at, note}]
@@ -135,6 +139,8 @@ def save_deck(
         id=deck_id,
         user_id=user_id,
         title=title or result.source_name or "Untitled deck",
+        deck_title=str(getattr(result, "source_name", "") or ""),
+        deck_subtitle=str(((result.final_deck[0].get("deck_meta") or {}).get("subtitle", "")) if result.final_deck else ""),
         created_at=time.time(),
         slide_count=len(result.final_deck),
         quiz_count=len(result.quizzes),
@@ -386,6 +392,16 @@ def read_artifact(user_id: str, deck_id: str, artifact: str) -> Optional[bytes]:
     return data
 
 
+def write_artifact(user_id: str, deck_id: str, artifact: str, data: bytes) -> bool:
+    """Store rebuilt ``pptx`` / ``html`` bytes for an existing deck (used when one was missing)."""
+    filename = {"pptx": PPTX_FILE, "html": HTML_FILE}.get(artifact)
+    d = _deck_dir(user_id, deck_id)
+    if not filename or not data or not (d / META_FILE).is_file():
+        return False
+    (d / filename).write_bytes(data)
+    return True
+
+
 def delete_deck(user_id: str, deck_id: str) -> bool:
     target = _deck_dir(user_id, deck_id)
     if not target.is_dir():
@@ -396,6 +412,7 @@ def delete_deck(user_id: str, deck_id: str) -> bool:
 
 
 __all__ = [
+    "write_artifact",
     "DeckRecord",
     "save_deck",
     "save_edit",

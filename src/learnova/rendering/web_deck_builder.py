@@ -1030,7 +1030,12 @@ def build_web_deck(slides_data: list[dict], topic_title: str = "Learnova Interac
             // overflows reports its own (too-large) height, so auto-fit would
             // never trigger. Reveal's configured stage is 740 tall.
             var stage = (Reveal.getConfig && Reveal.getConfig().height) || 740;
-            var avail = stage - (h2 ? h2.offsetHeight : 40) - 34;
+            // Room left = the slide's own height (never more than the stage) below where the body actually starts.
+            // Counting from the title's height alone ignored the header band / illustration above the body and the
+            // slide's padding, so "light" slides were scaled up until their last card ran off the bottom.
+            var secH = Math.min(stage, slide.clientHeight || stage);
+            var top = body.offsetTop || ((h2 ? h2.offsetHeight : 40) + 34);
+            var avail = secH - top - 26;
             if (avail < 120) return;
             var prevT = body.style.transform;
             body.style.transform = 'none';

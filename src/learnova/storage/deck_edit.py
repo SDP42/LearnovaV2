@@ -16,13 +16,17 @@ from learnova.logging_config import logger
 def rebuild(editable_slides: List[dict], *, title: str = "Presentation",
             theme_id: str = "auto", theme_spec: Dict[str, Any] | None = None,
             images: Dict[int, tuple] | None = None,
-            build_pptx: bool = True, build_html: bool = True, illustrate: bool = False) -> Dict[str, Any]:
-    """Returns {html_bytes, pptx_bytes, slides_payload, scores, quizzes}."""
+            build_pptx: bool = True, build_html: bool = True, illustrate: bool = False,
+            subtitle: str = "") -> Dict[str, Any]:
+    """Returns {html_bytes, pptx_bytes, slides_payload, scores, quizzes}. ``subtitle`` is the cover's second line
+    ("By Tina D'abreo"), which the editable slides don't carry."""
     from learnova.rendering.deck_payload import editable_to_final_deck, slides_payload
     from learnova.rendering.subprocess_builder import build_html_safe, build_pptx_safe
     from learnova.scoring.scorer import score_all_slides
 
     final_deck = editable_to_final_deck(editable_slides, images)
+    if subtitle and final_deck:
+        final_deck[0].setdefault("deck_meta", {})["subtitle"] = str(subtitle)[:120]
     if illustrate:                          # an older deck brought up to date: diagrams / illustrations for every topic slide
         try:
             from learnova.ai.image_gen import illustrate_deck

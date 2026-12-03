@@ -88,6 +88,7 @@ export default function Preview() {
   const [error, setError] = useState("");
   const [selected, setSelected] = useState(0);
   const [htmlUrl, setHtmlUrl] = useState(null);
+  const [htmlError, setHtmlError] = useState("");
   const iframeRef = useRef(null);
 
   const [editing, setEditing] = useState(false);
@@ -137,11 +138,13 @@ export default function Preview() {
 
   const loadHtml = useCallback(() => {
     let dead = false;
+    setHtmlError("");
     // The blob URL is cached by api.js (shared with Present) — never revoke it here.
     api
       .deckArtifactUrl(jobId, "html")
       .then((u) => !dead && setHtmlUrl(u))
-      .catch(() => {});
+      // Say so instead of leaving the skeleton up for ever when the web deck can't be fetched.
+      .catch((e) => !dead && setHtmlError(e?.message || "The web deck could not be loaded"));
     return () => {
       dead = true;
     };
@@ -493,6 +496,18 @@ export default function Preview() {
                   }
                 }}
               />
+            </div>
+          ) : htmlError ? (
+            <div role="alert" className="flex aspect-video w-full max-w-4xl flex-col items-center justify-center gap-3 rounded-xl border border-[#E8D8C9] bg-white p-6 text-center">
+              <p className="text-[15px] font-semibold text-[#402B25]">The web deck didn’t load</p>
+              <p className="max-w-md text-[13px] text-[#715A4E]">{htmlError}. Your PowerPoint is safe — you can still download it from Export.</p>
+              <button
+                type="button"
+                onClick={loadHtml}
+                className="rounded-lg bg-[#C2502A] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[#A8431F]"
+              >
+                Try again
+              </button>
             </div>
           ) : (
             <div className="lv-skel aspect-video w-full max-w-4xl rounded-xl" />

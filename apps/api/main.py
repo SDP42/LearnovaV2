@@ -629,8 +629,23 @@ def start_generate(
 def get_deck(job_id: str, user_id: str = Depends(current_user)) -> JSONResponse:
     job = _require_own_job(job_id, user_id)
     if job.result is None:
+        if job.status == "done" and deck_library.get_deck(user_id, job.id):
+            return get_my_deck_slides(job.id, user_id)      # after a restart the result lives only in the saved deck
         raise HTTPException(status_code=409, detail="no result yet")
 
+    # Once saved, the library copy is the truth: an edit or a restored version re-renders it there, while the
+    # job keeps the slides it was born with. Serving the job copy showed the old slides after every edit.
+    stored = deck_library.read_slides(user_id, job.id) if deck_library.get_deck(user_id, job.id) else None
+    if stored and stored.get("slides"):
+        return JSONResponse(
+            {
+                "job_id": job.id,
+                "summary": job.result.summary(),
+                "slides": stored.get("slides", []),
+                "quizzes": stored.get("quizzes", job.result.quizzes),
+                "scores": stored.get("scores", job.result.scores),
+            }
+        )
     return JSONResponse(
         {
             "job_id": job.id,
@@ -677,15 +692,65 @@ def _artifact_response(data: bytes, artifact: str, stem: str) -> Response:
 @app.get("/api/jobs/{job_id}/download/{artifact}")
 def download(job_id: str, artifact: str, user_id: str = Depends(current_user)) -> Response:
     job = _require_own_job(job_id, user_id)
-    if job.result is None:
-        raise HTTPException(status_code=409, detail="no result yet")
     if artifact not in {"pptx", "html"}:
         raise HTTPException(status_code=400, detail="artifact must be 'pptx' or 'html'")
+    if job.result is None:
+        # After a restart a finished job comes back without its in-memory result; the saved deck still has it.
+        saved = _deck_artifact(user_id, job.id, artifact) if job.status == "done" else None
+        if saved:
+            return _artifact_response(saved, artifact, pathlib.Path(job.source_name or "deck").stem)
+        raise HTTPException(status_code=409, detail="no result yet")
 
-    data = job.result.pptx_bytes if artifact == "pptx" else job.result.html_bytes
+    job_data = job.result.pptx_bytes if artifact == "pptx" else job.result.html_bytes
+    data = _deck_artifact(user_id, job.id, artifact, fallback=job_data)
     if not data:
         raise HTTPException(status_code=404, detail=f"{artifact} was not built")
     return _artifact_response(data, artifact, pathlib.Path(job.source_name or "deck").stem)
+
+
+def _cover(user_id: str, deck_id: str, record: dict) -> tuple:
+    """(title, subtitle) for re-rendering a saved deck: the cover the pipeline chose, or — for decks saved before
+    that was kept — the title worked out again from the file name and the stored lecture text."""
+    title = record.get("deck_title") or ""
+    if not title:
+        from learnova.pipeline.orchestrator import deck_title
+
+        try:
+            title = deck_title(record.get("title", ""), deck_library.read_markdown(user_id, deck_id) or "")
+        except Exception:
+            title = ""
+    return (title or record.get("title") or "Presentation"), (record.get("deck_subtitle") or "")
+
+
+def _deck_artifact(user_id: str, deck_id: str, artifact: str, fallback: Optional[bytes] = None) -> Optional[bytes]:
+    """The deck's PowerPoint or web deck: the saved (possibly edited) copy first, then the job's own bytes, and
+    if the web deck is still missing — its build failed (disk full, a renderer crash) while the PowerPoint was
+    saved — rebuild it from the stored slides, keep it, and serve it. Before this the PowerPoint downloaded but
+    the web deck never loaded and the preview showed an empty box."""
+    data = deck_library.read_artifact(user_id, deck_id, artifact) or fallback
+    if data or artifact != "html":
+        return data
+    record = deck_library.get_deck(user_id, deck_id)
+    slides = deck_library.read_editable(user_id, deck_id) if record else None
+    if not slides:
+        return None
+    from learnova.storage import deck_edit
+
+    try:
+        cover_title, cover_sub = _cover(user_id, deck_id, record)
+        built = deck_edit.rebuild(
+            slides, title=cover_title, subtitle=cover_sub, theme_id=record.get("theme_id", "auto"),
+            theme_spec=record.get("theme_spec"), images=deck_library.read_all_images(user_id, deck_id),
+            build_pptx=False,
+        )
+    except Exception:
+        logger.exception("web deck rebuild failed for %s", deck_id)
+        return None
+    html = built.get("html_bytes")
+    if html:
+        deck_library.write_artifact(user_id, deck_id, "html", html)
+        logger.info("rebuilt the missing web deck for %s", deck_id)
+    return html
 
 
 # ── Saved deck library (per user) ─────────────────────────────────────────────
@@ -913,7 +978,7 @@ def download_my_deck(
 ) -> Response:
     if artifact not in {"pptx", "html"}:
         raise HTTPException(status_code=400, detail="artifact must be 'pptx' or 'html'")
-    data = deck_library.read_artifact(user_id, deck_id, artifact)
+    data = _deck_artifact(user_id, deck_id, artifact)
     if not data:
         raise HTTPException(status_code=404, detail=f"{artifact} not found for this deck")
     record = deck_library.get_deck(user_id, deck_id) or {}
@@ -1213,9 +1278,11 @@ def save_deck_slides(
     from learnova.storage import deck_edit
 
     try:
+        cover_title, cover_sub = _cover(user_id, deck_id, record)
         built = deck_edit.rebuild(
             body.slides,
-            title=record.get("title", "Presentation"),
+            title=cover_title,
+            subtitle=cover_sub,
             theme_id=record.get("theme_id", "auto"),
             theme_spec=record.get("theme_spec"),
             images=deck_library.read_all_images(user_id, deck_id),
