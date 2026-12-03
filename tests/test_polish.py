@@ -131,3 +131,31 @@ def test_definition_card_after_edit_uses_the_slide_sentence():
     d = editable_to_final_deck([{"title": "Sorting is the process of arranging the elements of a list", "family": "DEFINITION", "bullets": b}])
     data = d[0]["improved"]["visual_data"]["data"]
     assert data["term"] == "Sorting" and data["definition"].startswith("The process of arranging") and data["definition"].endswith("sorted first.")
+
+
+def test_outcomes_slide_is_a_full_tick_list():
+    from learnova.pipeline.enrich import mark_source_outcomes
+
+    b = ["Explain what a computer network is", "Compare common network topologies", "Describe the seven layers of the OSI model"]
+    e = {"original": {"title": "Learning outcomes"}, "improved": {"title": "Learning outcomes define what students will understand", "bullets": b}}
+    assert mark_source_outcomes([e]) == 1
+    imp = e["improved"]
+    assert imp["title"] == "Learning outcomes" and imp["visual_data"]["family"] == "CHECKLIST"
+    assert [i["text"] for i in imp["visual_data"]["data"]["items"]] == b
+
+
+def test_no_second_summary_when_the_teacher_has_one():
+    from learnova.pipeline.enrich import summary_slide
+
+    def e(t, b):
+        return {"original": {"title": t, "text": b}, "improved": {"title": t, "bullets": [b]}}
+
+    entries = [e("Networks", "A network links devices to share data"), e("Topologies", "Star topology uses a central switch"),
+               e("OSI model", "The OSI model has seven layers"), e("Summary", "Networks share data")]
+    assert summary_slide(entries) == 0
+
+
+def test_table_cells_rebuilt_from_page_words():
+    from learnova.parsers.slide_pdf import _words_match
+
+    assert _words_match("Connection-oriented", "Connectoi n-oriented") and not _words_match("Reliability", "No guarantee")

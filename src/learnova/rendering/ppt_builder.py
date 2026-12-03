@@ -85,6 +85,9 @@ _WIDE_FAMS = {"COMPARE_TABLE", "ALGORITHM", "FLOWCHART", "TIMELINE", "STEPPER", 
               "FUNNEL", "LAYERS", "OUTLINE", "COMPARE_VISUAL", "ALGORITHM_TRACE", "DATA_STRUCTURE", "FUNCTION_PLOT", "FIGURE"}
 
 
+_NARROWABLE = {"LAYERS", "STEPPER", "WORKED_EXAMPLE", "CAUSE_EFFECT", "PROCESS_LINEAR", "PROCESS_CYCLIC", "FUNNEL", "OUTLINE"}
+
+
 def _add_header_bar(slide, title_text: str, theme: ColorPalette, spot_png=None):
     return add_header(slide, title_text, theme, spot_png)
 
@@ -507,7 +510,9 @@ def build_pptx(slides_data: list[dict], topic_title: str = "Learnova Presentatio
         _is_fig = _sp is not None and getattr(_sp, "family", "") == "FIGURE"
         _side_ill = imp.get("illustration") or _panel_scene or {}
         _side_png = _src_img if (_src_img and _image_decision(orig)[0]) else (None if _src_img else _side_ill.get("bytes"))
-        if _side_png and layout_type != "QUIZ" and not _is_fig and not _wide0:     # wide visuals keep the full width
+        # wide visuals keep the full width, except that the teacher's own picture is never dropped for a stack of
+        # cards that reflows in a narrower band (layers, steps, a worked example, causes and effects)
+        if _side_png and layout_type != "QUIZ" and not _is_fig and (not _wide0 or (_src_img and _side_png is _src_img and _fam0 in _NARROWABLE)):
             try:
                 from PIL import Image as _PILImage
 

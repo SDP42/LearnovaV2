@@ -547,7 +547,7 @@ def plan_deck(final_deck: List[Dict[str, Any]]) -> DeckPlan:
             data = {**data, "flip": True}                      # web deck: term on the front, meaning on the back
         # A problem that can be solved on the slide (with numbers or a grammar): show it solved, step by step, with the reasoning.
         if (existing_layout != "QUIZ" and family not in {"FIGURE", "COMPARE_TABLE", "TIMELINE"}
-                    and not (imp.get("is_summary") or imp.get("is_glossary") or imp.get("is_activity") or imp.get("is_agenda") or imp.get("is_overview"))):
+                    and not (imp.get("is_summary") or imp.get("is_glossary") or imp.get("is_activity") or imp.get("is_agenda") or imp.get("is_outcomes") or imp.get("is_overview"))):
             try:
                 _cue = re.search(r"\b(solve|find|calculate|compute|what is|determine|evaluate|simplify|differentiate|integrate|how (?:much|many)|probability of|derive|parse|example|exercise|problem|numerical|solution|grammar)\b",
                                  f"{title} {vms_source}", re.I)

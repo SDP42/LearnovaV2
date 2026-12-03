@@ -67,7 +67,7 @@ def retitle(entries: List[dict]) -> int:
     changed = 0
     for e in entries:
         imp = e.get("improved") or {}
-        if str(imp.get("layout_type", "")).upper() == "QUIZ" or imp.get("is_agenda") or imp.get("is_summary") or imp.get("is_glossary") or imp.get("is_activity"):
+        if str(imp.get("layout_type", "")).upper() == "QUIZ" or imp.get("is_agenda") or imp.get("is_outcomes") or imp.get("is_summary") or imp.get("is_glossary") or imp.get("is_activity"):
             continue
         old = str(imp.get("title", ""))
         m = _PART.search(old)
@@ -165,7 +165,7 @@ def add_context(entries: List[dict], max_words: int = 25) -> int:
     added = 0
     for i, e in enumerate(entries):
         imp, orig = e.get("improved") or {}, e.get("original") or {}
-        if (str(imp.get("layout_type", "")).upper() == "QUIZ" or imp.get("is_agenda") or imp.get("is_summary") or imp.get("is_glossary")
+        if (str(imp.get("layout_type", "")).upper() == "QUIZ" or imp.get("is_agenda") or imp.get("is_outcomes") or imp.get("is_summary") or imp.get("is_glossary")
                 or imp.get("is_activity") or orig.get("image") or orig.get("slide_kind") in {"title", "section", "figure"}):
             continue
         on_slide = " ".join(map(str, imp.get("bullets") or []))

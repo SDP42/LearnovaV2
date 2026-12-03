@@ -269,7 +269,7 @@ def _plain_prose(imp: dict, body: List[str]) -> bool:
     """Only ordinary prose points take the AI's explanation as extra points. Equations, numbered steps, code and an
     agenda keep it in the separate "In plain words" box: appended to a derivation it became steps 5-8 of a worked
     example ("Example: Dividing a stack of books…" as a step)."""
-    if imp.get("is_agenda") or imp.get("is_glossary") or imp.get("is_summary") or imp.get("is_activity"):
+    if imp.get("is_agenda") or imp.get("is_outcomes") or imp.get("is_glossary") or imp.get("is_summary") or imp.get("is_activity"):
         return False
     structured = sum(1 for b in body if re.search(r"[=^]|\bO\(|^\s*(?:step\s*\d+|\d+[.)])|[{};]\s*$|\bfor\b.+\bin\b", b, re.I))
     return structured == 0
@@ -566,6 +566,9 @@ def generate(
             from learnova.pipeline.enrich import mark_source_agenda
 
             mark_source_agenda(result.improved)
+            from learnova.pipeline.enrich import mark_source_outcomes
+
+            mark_source_outcomes(result.improved)
             stats = _enrich_deck(result.improved)
             from learnova.pipeline.polish import polish_deck
 
@@ -580,7 +583,7 @@ def generate(
                     for i, e in enumerate(result.improved):
                         imp = e.get("improved") or {}
                         orig = e.get("original") or {}
-                        if (str(imp.get("layout_type", "")).upper() == "QUIZ" or imp.get("is_agenda") or imp.get("is_summary") or imp.get("is_glossary")
+                        if (str(imp.get("layout_type", "")).upper() == "QUIZ" or imp.get("is_agenda") or imp.get("is_outcomes") or imp.get("is_summary") or imp.get("is_glossary")
                                 or imp.get("is_activity") or orig.get("slide_kind") in {"title", "section"} or "[TABLE DATA]" in str(orig.get("text") or "")):
                             continue
                         text = " ".join(map(str, imp.get("bullets") or [])) or str(orig.get("text") or "")
@@ -603,10 +606,16 @@ def generate(
                     for e in result.improved:
                         imp = e.get("improved") or {}
                         body = [str(b) for b in (imp.get("bullets") or [])]
-                        if (imp.get("explain") and len(" ".join(body).split()) < 45 and str(imp.get("layout_type", "")).upper() != "QUIZ"
+                        # only a really thin slide, and only sentences that say something the points do not: on a
+                        # 45-word slide they restated its facts ("Wi-Fi 4, 5 and 6 offer 600, 3,500 …") as extra cards
+                        if (imp.get("explain") and len(" ".join(body).split()) < 20 and str(imp.get("layout_type", "")).upper() != "QUIZ"
                                 and _plain_prose(imp, body)):
-                            sents = [x.strip() for x in re.split(r"(?<=[.!?])\s+", str(imp.pop("explain"))) if len(x.split()) >= 4]
-                            imp["bullets"] = body + sents[:4] + ([f"Example: {imp.pop('example')}"] if imp.get("example") else [])
+                            have = set(re.findall(r"[a-z0-9]{3,}", " ".join(body).lower()))
+                            sents = [x.strip() for x in re.split(r"(?<=[.!?])\s+", str(imp["explain"])) if len(x.split()) >= 4]
+                            sents = [x for x in sents if (lambda w: w and sum(1 for t in w if t in have) / len(w) < 0.5)(re.findall(r"[a-z0-9]{3,}", x.lower()))]
+                            if sents:
+                                imp.pop("explain")
+                                imp["bullets"] = body + sents[:3] + ([f"Example: {imp.pop('example')}"] if imp.get("example") else [])
                     stats["ai_polished"] = sum(1 for e in result.improved if (e.get("improved") or {}).get("source_title"))
             except Exception:
                 logger.exception("LLM enrichment failed")

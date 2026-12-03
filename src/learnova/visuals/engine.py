@@ -146,7 +146,9 @@ Det = Optional[Tuple[str, str, float, Dict[str, Any], str]]
 # ─────────────────────────────────────────────────────────────────────────────
 # Detectors
 # ─────────────────────────────────────────────────────────────────────────────
-_NUM = r"[$₹€£]?\s?\d[\d,]*(?:\.\d+)?\s?(?:%|percent|billion|million|thousand|trillion|bn|mn|k|m|x|×)?"
+# a figure stands on its own ("Cat6" is a name, not a 6) and a unit is a whole word ("10,000 Mbps" is not "10,000 M")
+_NUM = (r"(?<![A-Za-z\d.])[$₹€£]?\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:%|×|(?:percent|billion|million|thousand|trillion|bn|mn|"
+        r"[kmgt]bps|[kmgt]b|[kmg]hz|ms|km|kg|k|m|x)\b))?")
 _NUM_RE = re.compile(_NUM, re.I)
 _YEAR_RE = re.compile(r"\b(1[0-9]{3}|20[0-9]{2})\b")
 
@@ -1068,6 +1070,21 @@ def det_venn(title: str, sents: List[str]) -> Det:
     return "SET_DIAGRAM", "venn2", 0.84, {"items": items[:8]}, "shared vs unique members"
 
 
+_OUTCOMES = re.compile(r"^\s*(?:(?:learning|course|lecture|session|unit|module)\s+)?(?:outcomes?|objectives?|goals?|aims?)\b|"
+                       r"^\s*by the end of (?:this|the) (?:lecture|session|class|unit|module)|^\s*you will (?:be able to|learn)", re.I)
+
+
+def det_outcomes(title: str, sents: List[str], bullets: List[str]) -> Det:
+    """"Learning outcomes" is a tick-list of what students will be able to do, each outcome in full. Drawn as layers
+    it lost half of each line ("Compare common network")."""
+    if not _OUTCOMES.search(title or ""):
+        return None
+    src = [b for b in (bullets or sents) if len(str(b).split()) >= 2]
+    if len(src) < 2:
+        return None
+    return "CHECKLIST", "ticks", 0.97, {"items": [{"text": _strip_end(str(s))} for s in src[:8]]}, "the outcomes students will reach"
+
+
 def det_checklist_or_points(title: str, sents: List[str], bullets: List[str]) -> Det:
     src = bullets if len(bullets) >= 3 else sents
     src = [s for s in src if len(s.split()) >= 2]
@@ -1621,6 +1638,7 @@ def decide(title: str, text: str, bullets: Optional[List[str]] = None, vms: Any 
     add(det_glossary(title, sents))
     add(det_outline(title, outline))
     add(det_agenda(title, sents, outline))
+    add(det_outcomes(title, sents, bullets))
     add(det_compare(title, sents))
     add(det_parallel_table(title, sents))
     add(det_pros_cons(title, sents))

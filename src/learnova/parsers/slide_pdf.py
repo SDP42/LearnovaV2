@@ -363,11 +363,33 @@ def _title_of(lines: List[_Line], H: float, body_size: float) -> Tuple[str, List
     return (text, parts) if _looks_like_title(text) else ("", [])
 
 
+def _words_match(a: str, b: str) -> bool:
+    """The same letters, give or take order and spacing: the rebuilt cell says what the extracted one meant."""
+    ka, kb = sorted(re.sub(r"\s", "", a).lower()), sorted(re.sub(r"\s", "", b).lower())
+    return ka == kb or (len(ka) > 0 and abs(len(ka) - len(kb)) <= 2 and sum(1 for x, y in zip(ka, kb) if x == y) >= 0.9 * len(ka))
+
+
 def _tables(page) -> List[Dict[str, Any]]:
     out = []
     try:
+        words = page.get_text("words")
         for t in page.find_tables().tables:
             rows = [[re.sub(r"\s+", " ", str(c or "")).strip() for c in r] for r in t.extract()]
+            # the table extractor can scramble a ligature ("Connection" came out "Connectoi n"); the page's own
+            # words are right, so each cell is rebuilt from the words that sit inside it
+            try:
+                for ri, row in enumerate(t.rows):
+                    for ci, bb in enumerate(row.cells):
+                        if bb is None or ri >= len(rows) or ci >= len(rows[ri]):
+                            continue
+                        inside = [w for w in words if bb[0] <= (w[0] + w[2]) / 2 <= bb[2] and bb[1] <= (w[1] + w[3]) / 2 <= bb[3]]
+                        if inside:
+                            inside.sort(key=lambda w: (round(w[3] / 3), w[0]))
+                            text = " ".join(w[4] for w in inside)
+                            if _words_match(text, rows[ri][ci]):
+                                rows[ri][ci] = text
+            except Exception:
+                pass
             rows = [r for r in rows if any(r)]
             cols = max((len(r) for r in rows), default=0)
             filled = sum(1 for r in rows for c in r if c)

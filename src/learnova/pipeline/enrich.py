@@ -198,10 +198,14 @@ def summary_slide(entries: List[dict], minimum_slides: int = 3, max_items: int =
     """A closing "Key takeaways" slide: one line per section, taken from the deck's own text (nothing invented)."""
     import copy
 
-    skip = lambda imp: (str(imp.get("layout_type", "")).upper() == "QUIZ" or imp.get("is_glossary") or imp.get("is_overview") or imp.get("is_summary") or imp.get("is_activity") or imp.get("is_agenda"))  # noqa: E731
+    skip = lambda imp: (str(imp.get("layout_type", "")).upper() == "QUIZ" or imp.get("is_glossary") or imp.get("is_overview") or imp.get("is_summary") or imp.get("is_activity") or imp.get("is_agenda") or imp.get("is_outcomes"))  # noqa: E731
     content = [e for e in entries if not skip(e.get("improved") or {})]
     if len(content) < minimum_slides:
         return 0
+    own = re.compile(r"^\s*(?:summary|conclusions?|recap|key (?:takeaways|points)|wrap[- ]?up|in summary)\b", re.I)
+    if any(own.search(str((e.get("original") or {}).get("title") or (e.get("improved") or {}).get("source_title") or ""))
+           for e in content[-3:]):
+        return 0                                     # the teacher already closes with a summary: a second one repeats it
     seen, picks = set(), []
     for e in content:
         imp = e.get("improved") or {}
@@ -330,6 +334,27 @@ def mark_source_agenda(entries: List[dict]) -> int:
         imp.update({"is_agenda": True, "title": "Agenda", "layout_type": "FLOWCHART", "bullets": items[:10],
                     "visual_data": {"family": "PROCESS_LINEAR", "variant": "flowchart", "forced": True, "source": "rules",
                                     "data": {"stages": [{"label": _label(x), "detail": ""} for x in items[:10]], "agenda": True}}})
+        n += 1
+    return n
+
+
+def mark_source_outcomes(entries: List[dict]) -> int:
+    """The source's "Learning outcomes" slide stays that: titled as the teacher wrote it, a tick-list of the outcomes
+    in full, kept out of the AI's redesign and out of Key takeaways."""
+    from learnova.visuals.engine import _OUTCOMES
+
+    n = 0
+    for e in entries:
+        imp = e.get("improved") or {}
+        title = str((e.get("original") or {}).get("title") or imp.get("source_title") or imp.get("title") or "")
+        if imp.get("is_outcomes") or not _OUTCOMES.search(title):
+            continue
+        items = [str(b).strip() for b in imp.get("bullets") or [] if str(b).strip()]
+        if len(items) < 2:
+            continue
+        imp.update({"is_outcomes": True, "title": _label(title.strip().rstrip(":"), 60), "bullets": items[:8],
+                    "visual_data": {"family": "CHECKLIST", "variant": "ticks", "forced": True, "source": "rules",
+                                    "data": {"items": [{"text": x} for x in items[:8]]}}})
         n += 1
     return n
 

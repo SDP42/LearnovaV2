@@ -101,7 +101,7 @@ def save_lab(lab_id: str, html_text: str, topics: List[str]) -> Dict[str, object
 
 MAX_AUTO_PER_DECK = 10
 MAX_SAME_LAB = 2
-_SKIP_FLAGS = ("is_summary", "is_agenda", "is_glossary", "is_activity")
+_SKIP_FLAGS = ("is_summary", "is_agenda", "is_outcomes", "is_glossary", "is_activity")
 _WEAK_TITLE = re.compile(r"^(?:module|unit|chapter|lecture|part|section)\b|^(?:agenda|contents?|outline|overview|introduction|intro|summary|"
                          r"terminology|applications?|examples?|notes?|references|questions|discussion|recap|review)$", re.I)
 
