@@ -117,7 +117,7 @@ ax[1].bar([i + bw / 2 for i in x], [data["decks"][n]["after"]["L"] for n in name
 ax[1].set_xticks(list(x), names, rotation=20)
 ax[1].set_ylabel("mean cognitive load L")
 ax[1].legend(frameon=False, fontsize=8)
-ax[1].set_title("(b) Estimated cognitive load (lower is better)")
+ax[1].set_title("(b) Cognitive load (lower is better)")
 fig.tight_layout()
 fig.savefig(OUT / "fig_psf.png", dpi=220)
 # Fig: CLASS vs even
@@ -147,7 +147,7 @@ fams = list(data["families"].items())[:14]
 fig, ax = plt.subplots(figsize=(3.5, 2.8))
 ax.barh([f.replace("_", " ").lower() for f, _ in fams][::-1], [v for _, v in fams][::-1], color=C4)
 ax.set_xlabel("slides")
-ax.set_title("Visual families chosen (all decks)")
+ax.set_title("Visual families chosen (all decks)", loc="right")
 fig.tight_layout()
 fig.savefig(OUT / "fig_families.png", dpi=220)
 print("figures written to", OUT)

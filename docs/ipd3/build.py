@@ -27,7 +27,7 @@ OUT = "Learnova_IPD_III_Report"
 
 TITLE = "Learnova: Redesigning Outdated PPTs into Modern Teaching Tools – An AI-Powered Makeover for Slides"
 MEMBERS = ["Swayam Devendra Panchal (60018240013)", "Kawaljeet Singh Bharaj (60018240016)",
-           "Jeevesh Bharat Bodhani (60018240096)", "Rishit Pankajkumar Lahoti (6001840101)"]
+           "Jeevesh Bharat Bodhani (60018240096)", "Rishit Pankajkumar Lahoti (60018240101)"]
 MENTOR = "Dr. Pratik Kanani"
 COVER = {"ipd": 30, "title": 42, "sub": 30, "by": 36, "mentor": 46, "dept": 122}   # space before each block (pt)
 ABBREVIATIONS = [
@@ -143,8 +143,6 @@ def front_matter(doc, pages):
     for i, m in enumerate(MEMBERS, 1):
         p = para(doc, f"{i}) {m}", 12, align=WD_ALIGN_PARAGRAPH.LEFT, after=4)
         p.paragraph_format.left_indent = Inches(2.7)
-    p = para(doc, "(Team Member Names)", 12, align=WD_ALIGN_PARAGRAPH.LEFT, before=4)
-    p.paragraph_format.left_indent = Inches(3.6)
     para(doc, "Date :", 12, align=WD_ALIGN_PARAGRAPH.LEFT, before=80, after=8)
     para(doc, "Place : Mumbai", 12, align=WD_ALIGN_PARAGRAPH.LEFT)
     page_break(doc)
@@ -174,7 +172,7 @@ def front_matter(doc, pages):
     page_break(doc)
 
     # Table of Contents (format page 4)
-    para(doc, "Table of Contents", 12, True, after=12)
+    para(doc, "Table of Contents", 12, True, align=WD_ALIGN_PARAGRAPH.LEFT, after=12)
     leader_line(doc, "List of Tables", "i")
     leader_line(doc, "List of Figures", "ii")
     leader_line(doc, "Abbreviations", "iii")
@@ -184,11 +182,11 @@ def front_matter(doc, pages):
     ends["toc"] = doc.paragraphs[-1]
 
     # Lists (format page 5) — one page each, numbered i, ii, iii as in the contents
-    para(doc, "List of Tables", 12, True, after=10)
+    para(doc, "List of Tables", 12, True, align=WD_ALIGN_PARAGRAPH.LEFT, after=10)
     for cap in pages["tables"]:
         leader_line(doc, cap, pages["page"].get(cap, ""))
     page_break(doc)
-    para(doc, "List of Figures", 12, True, after=10)
+    para(doc, "List of Figures", 12, True, align=WD_ALIGN_PARAGRAPH.LEFT, after=10)
     for cap in pages["figures"]:
         lp = leader_line(doc, cap, pages["page"].get(cap, ""))
         lp.runs[0].text = ""
@@ -196,19 +194,22 @@ def front_matter(doc, pages):
         font(lp.add_run(num + ":"), 11, True)
         font(lp.add_run(rest + "\t" + str(pages["page"].get(cap, ""))), 11)
     page_break(doc)
-    para(doc, "Abbreviations", 12, True, after=10)
+    para(doc, "Abbreviations", 12, True, align=WD_ALIGN_PARAGRAPH.LEFT, after=10)
     t = doc.add_table(rows=0, cols=2)
-    borders(t, 0)
+    borders(t, 4)                                        # the format draws the abbreviations as a ruled table
     for a, m in ABBREVIATIONS:
         cells = t.add_row().cells
         font(cells[0].paragraphs[0].add_run(a), 11)
         font(cells[1].paragraphs[0].add_run(m), 11)
     for row in t.rows:
-        row.cells[0].width, row.cells[1].width = Inches(1.3), Inches(4.9)
+        row.cells[0].width, row.cells[1].width = Inches(1.6), Inches(4.6)
+        for c in row.cells:
+            c.paragraphs[0].paragraph_format.space_before = Pt(1)
+            c.paragraphs[0].paragraph_format.space_after = Pt(1)
     lay = OxmlElement("w:tblLayout")
     lay.set(qn("w:type"), "fixed")
     t._tbl.tblPr.append(lay)
-    for gc, w in zip(t._tbl.tblGrid.findall(qn("w:gridCol")), (1.3, 4.9)):
+    for gc, w in zip(t._tbl.tblGrid.findall(qn("w:gridCol")), (1.6, 4.6)):
         gc.set(qn("w:w"), str(int(w * 1440)))
     ends["lists"] = para(doc)
     return ends
@@ -305,6 +306,8 @@ def style_body(doc):
             pf.space_before, pf.space_after, pf.keep_with_next = Pt(12 if name != "Heading 1" else 0), Pt(6), True
         if name == "Heading 1":
             pf.page_break_before = True
+        if name in ("Table Caption", "Captioned Figure"):    # caption above its table, figure above its caption
+            pf.keep_with_next = True
     for t in doc.tables:
         borders(t, 6)
         t.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -332,6 +335,68 @@ def style_body(doc):
                     for r in p.runs:
                         r.font.size = Pt(11)
                         r.font.name = FONT
+        fit_columns(t)
+        short = len(t.rows) <= 16
+        for i, row in enumerate(t.rows):                # a row never breaks across pages; short tables stay whole
+            trPr = row._tr.get_or_add_trPr()
+            if trPr.find(qn("w:cantSplit")) is None:
+                cs = OxmlElement("w:cantSplit")
+                cs.set(qn("w:val"), "true")
+                trPr.append(cs)
+            if short and i < len(t.rows) - 1:
+                for cell in row.cells:
+                    for p in cell.paragraphs:
+                        p.paragraph_format.keep_with_next = True
+    # the sentence that introduces a display equation stays with it
+    for p in doc.paragraphs:
+        if p._p.find(".//" + qn("m:oMathPara")) is not None:
+            prev = p._p.getprevious()
+            if prev is not None and prev.tag == qn("w:p"):
+                from docx.text.paragraph import Paragraph
+                Paragraph(prev, p._parent).paragraph_format.keep_with_next = True
+
+
+def fit_columns(table, avail=6.27):
+    """Column widths from the text: every column is wide enough for its longest word, and the rest of the line
+    goes to the columns that hold the most text. Stops narrow columns breaking words ("Illustration s")."""
+    rows = [[c.text for c in r.cells] for r in table.rows]
+    n = len(rows[0])
+    size = 11.0
+    def need(sz):
+        em = sz / 72 * 0.56
+        return [max(len(w) for r in rows for w in (r[c].split() or [""])) * em * (1.08 if any(rows[0][c]) else 1) + 0.17
+                for c in range(n)]
+    mins = need(size)
+    while sum(mins) > avail and size > 9.5:
+        size -= 0.5
+        mins = need(size)
+    text = [sum(len(r[c]) for r in rows[1:]) / max(1, len(rows) - 1) for c in range(n)]
+    spare = max(0.0, avail - sum(mins))
+    want = [max(0.0, t * size / 72 * 0.5 - m) for t, m in zip(text, mins)]
+    tot = sum(want) or 1.0
+    widths = [m + spare * w / tot for m, w in zip(mins, want)]
+    if not sum(want):
+        widths = [m + spare / n for m in mins]
+    pr = table._tbl.tblPr
+    for old in pr.findall(qn("w:tblLayout")):
+        pr.remove(old)
+    lay = OxmlElement("w:tblLayout")
+    lay.set(qn("w:type"), "fixed")
+    pr.append(lay)
+    for old in pr.findall(qn("w:tblW")):
+        pr.remove(old)
+    tw = OxmlElement("w:tblW")
+    tw.set(qn("w:w"), str(int(sum(widths) * 1440)))
+    tw.set(qn("w:type"), "dxa")
+    pr.append(tw)
+    for gc, w in zip(table._tbl.tblGrid.findall(qn("w:gridCol")), widths):
+        gc.set(qn("w:w"), str(int(w * 1440)))
+    for r in table.rows:
+        for c, w in zip(r.cells, widths):
+            c.width = Inches(w)
+            for p in c.paragraphs:
+                for run in p.runs:
+                    run.font.size = Pt(size)
 
 
 def insert_images_after(doc, marker, images, width=6.2):
@@ -379,8 +444,13 @@ def assemble(pages):
     insert_images_after(doc, "IEEE-PAGES", sorted(HERE.glob("img/ieee_*.png"), key=lambda p: int(re.findall(r"\d+", p.stem)[0])), 6.0)
     insert_images_after(doc, "DIARY-PAGES", sorted(HERE.glob("img/diary_m*.png"), key=lambda p: int(re.findall(r"\d+", p.stem)[0])), 6.0)
     for p in doc.paragraphs:                          # each appendix part starts on its own page
-        if p.style.name == "Heading 2" and re.match(r"^[bc]\. ", p.text):
+        if p.style.name == "Heading 2" and re.match(r"^b\.\s", p.text):
             p.paragraph_format.page_break_before = True
+        if p.style.name == "Heading 2" and re.match(r"^c\.\s", p.text):
+            brk = doc.add_paragraph()
+            brk.add_run().add_break(WD_BREAK.PAGE)
+            brk.paragraph_format.space_after = Pt(0)
+            p._p.addprevious(brk._p)
 
     first = doc.element.body[0]
     n_before = len(doc.element.body)

@@ -1,6 +1,6 @@
 # 1. Abstract
 
-Lecture slides are the main study material in most engineering courses, yet many decks in use are dense bullet lists with untitled slides, equations pasted as pictures and nothing that lets a student check understanding. Existing AI tools generate new slides from prompts and paraphrase the teacher's points. This report presents **Learnova**, a web platform that rebuilds an existing lecture deck — a PowerPoint file, a slide PDF, Word notes or a typed topic — into an editable PowerPoint presentation, an interactive web deck and a study pack, while keeping every point of the source. A page-by-page slide reader recovers titles, bullet levels, tables and figures; an explainable Content Decision Engine chooses a visual form for every slide and records the reason; a glyph-measured layout engine guarantees that no word is broken across lines; and every topic slide receives an illustration. Checkpoint quizzes, exact step-by-step explainers and interactive laboratories turn reading into practice. Two original methods support the design: the Pedagogical Slide Fitness (PSF) metric and the CLASS load-optimal segmentation algorithm. On gold sets the engine chose an appropriate visual for 96.8–97.4% of slides, rebuilt real decks retained 98–100% of their facts, and the system works with free API keys or completely offline.
+Lecture slides are the main study material in most engineering courses, yet many decks in use are dense bullet lists with untitled slides, equations pasted as pictures and nothing that lets a student check understanding. Existing AI tools generate new slides from prompts and paraphrase the teacher's points. This report presents **Learnova**, a web platform that rebuilds an existing lecture deck — a PowerPoint file, a slide PDF, Word notes or a typed topic — into an editable PowerPoint presentation, an interactive web deck and a study pack, while keeping every point of the source. A page-by-page slide reader recovers titles, bullet levels, tables and figures; an explainable Content Decision Engine chooses a visual form for every slide and records the reason; a glyph-measured layout engine guarantees that no word is broken across lines; and every topic slide receives an illustration. Checkpoint quizzes, exact step-by-step explainers and interactive laboratories turn reading into practice. Two original methods support the design: the Pedagogical Slide Fitness (PSF) metric and the CLASS load-optimal segmentation algorithm. On gold sets the engine chose an appropriate visual for 96.8% to 97.4% of slides, rebuilt real decks retained 98–100% of their facts, and the system works with free API keys or completely offline.
 
 **Keywords:** educational technology, presentation redesign, explainable AI, cognitive load, large language models, interactive learning.
 
@@ -61,10 +61,10 @@ Gamma, Microsoft Copilot in PowerPoint, Gemini in Google Slides and Canva Magic 
 
 Table: Table 1: Comparison of existing systems with Learnova
 
-| System | Existing deck as input | Keeps source content | Explains choices | Illustrations | Interaction | Offline |
+| System | Deck as input | Keeps source content | Explains choices | Visuals | Interaction | Offline |
 |---|---|---|---|---|---|---|
-| PPSGen (2015) | No | No (summarises) | No | No | No | Yes |
-| DOC2PPT (2022) | No | No (abstractive) | No | Paper figures | No | Yes |
+| PPSGen (2015) | No | No (summary) | No | No | No | Yes |
+| DOC2PPT (2022) | No | No (rewrites) | No | Paper figures | No | Yes |
 | D2S (2021) | No | No | No | No | No | Yes |
 | Gamma / Copilot / Gemini / Canva | Partly | No | No | Stock / generic | No | No |
 | **Learnova** | **Yes** | **Yes (verified)** | **Yes** | **Every slide** | **Quizzes, solvers, labs** | **Yes** |
@@ -233,19 +233,25 @@ $$m(n) = \max\left(3,\ \lfloor 0.3\,n \rfloor\right)$$
 
 of the $n$ pages. Pictures that repeat on many pages (logos, backgrounds) are removed in the same way.
 
-**Titles.** With $\bar{s}$ the body font size, the largest line $\ell^{*}$ in the top third of a page of height $H$ is accepted as the title when
+**Titles.** With $s_b$ the body font size, the largest line $\ell^{*}$ in the top third of a page of height $H$ is accepted as the title when
 
-$$s(\ell^{*}) \ge 1.18\,\bar{s} \quad \text{or} \quad \big(\text{bold}(\ell^{*}) \text{ and } y_0(\ell^{*}) < 0.2H\big).$$
+$$s(\ell^{*}) \ge 1.18\,s_b,$$
+
+or when the line is bold and starts near the top of the page,
+
+$$y_0(\ell^{*}) < 0.2H.$$
 
 **Bullet levels.** The horizontal positions of bullet glyphs are clustered with a tolerance of 9 points into anchors $a_1 < a_2 < \dots < a_K$, and an item that starts at position $x$ receives the level $\ell(x) = \arg\min_k |x - a_k|$. Lines without a glyph are joined to the previous item when they continue an unfinished sentence.
 
 **Glued titles.** Titles written in capitals sometimes lose their spaces ("CONSTRUCTINGTHETABLE"). Such a token $t$ is segmented by dynamic programming over a vocabulary $V$:
 
-$$B(j) = \max_{i<j,\ t_{i:j} \in V}\big(B(i) + (j-i)^2\big), \qquad B(0)=0.$$
+$$B(j) = \max_{i<j,\ t_{i:j} \in V}\big(B(i) + (j-i)^2\big)$$
 
-**Picture-only slides.** When the largest picture covers at least 45% of the page and the page has at most twelve words of text, the picture is read with Tesseract. Let $I$ be the set of dark pixels and $M$ the area covered by recognised words; the *graphic ratio*
+with $B(0)=0$.
 
-$$\gamma = \frac{|I \setminus M|}{|I|}$$
+**Picture-only slides.** When the largest picture covers at least 45% of the page and the page has at most twelve words of text, the picture is read with Tesseract. Let $N$ be the number of dark pixels on the picture and $N_w$ the number of those that lie inside the boxes of recognised words; the *graphic ratio*
+
+$$\gamma = \frac{N - N_w}{N}$$
 
 is close to zero for a screenshot of text and large for a diagram. The recognised text replaces the picture only when the mean confidence is at least 62, there are at least twelve words and $\gamma \le 0.42$; otherwise the picture is kept as a figure, so a derivation is never replaced by unreadable symbols.
 
@@ -261,7 +267,9 @@ The three next-best candidates are kept as alternatives for the slide editor. If
 
 PSF estimates how suitable a slide is for learning from three components between 0 and 1. **Information efficiency** rewards new concepts without repetition. With $\mathcal{N}(s)$ the concepts on slide $s$ not seen on earlier slides, a rarity weight $\text{idf}(w)$ and the redundancy $\rho(s)$,
 
-$$U(s) = \sum_{w \in \mathcal{N}(s)} \text{idf}(w), \qquad E(s) = \frac{U(s)}{U(s) + \kappa_e}\,\big(1 - \rho(s)\big).$$
+$$U(s) = \sum_{w \in \mathcal{N}(s)} \text{idf}(w)$$
+
+$$E(s) = \frac{U(s)}{U(s) + \kappa_e}\,\big(1 - \rho(s)\big).$$
 
 **Cognitive load** combines the number of distinct concepts $k$, relational-cue density $r$, word count $t$, visual elements $v$ and a split-attention indicator $\sigma$:
 
@@ -269,9 +277,9 @@ $$L(s) = \text{sigmoid}\big(w_e \hat{e} + w_t \hat{t} + w_v \hat{v} + w_\sigma \
 
 **Multimedia coherence** $C(s)$ is the mean of four indicators from Mayer's principles: signalling, coherence, non-redundancy and spatial contiguity. The slide score is the weighted geometric product
 
-$$\text{PSF}(s) = E(s)^{\alpha}\,\big(1 - L(s)\big)^{\beta}\,C(s)^{\gamma}, \qquad \alpha + \beta + \gamma = 1,$$
+$$\text{PSF}(s) = E(s)^{\alpha}\,\big(1 - L(s)\big)^{\beta}\,C(s)^{\gamma}$$
 
-so that a very high load cannot be compensated by more information. The default parameters are listed in Table 8.
+with $\alpha + \beta + \gamma = 1$, so that a very high load cannot be compensated by more information. The default parameters are listed in Table 8.
 
 Table: Table 8: PSF and CLASS parameters
 
@@ -293,9 +301,9 @@ $$J = \sum_{k=1}^{K} \Big[ L(G_k) + \mu\big(1 - E(G_k)\big) + \nu \max\big(0, |G
 
 where $G_k$ is the $k$-th group of consecutive points. The optimum is found by the recurrence
 
-$$F(i) = \min_{\max(0, i-P) \le p < i} \big[ F(p) + \text{cost}(b_{p+1..i}) + \lambda \big], \qquad F(0) = 0,$$
+$$F(i) = \min_{\max(0, i-P) \le p < i} \big[ F(p) + \text{cost}(b_{p+1..i}) + \lambda \big]$$
 
-in $O(mP)$ time. Every point is placed exactly once, so segmentation never loses content.
+with $F(0) = 0$, in $O(mP)$ time. Every point is placed exactly once, so segmentation never loses content.
 
 ## 6.9 Layout Without Broken Words
 
@@ -412,7 +420,7 @@ This section shows the working system for each objective of Section 2.3. Every s
 
 ![Figure 9: An original lecture slide given to Learnova as input](img/pair1_before.png){width=62%}
 
-**Outcome.** The input is a slide from a real machine-learning lecture deck: a topic title, dense bullet text and the teacher's own graph. Learnova reads such decks page by page — PowerPoint files are converted to PDF and read with the same reader — recovering the title, the bullet levels, the figure and any picture-only content. Page furniture such as course names and slide numbers is removed, and a figure that cannot be read reliably by OCR is kept as a picture rather than replaced by garbled text.
+**Outcome.** The input is a slide from a real machine-learning lecture deck: it has no title, only two bullet groups with sub-points on a decorative template, the kind of slide described in Section 2.1. Learnova reads such decks page by page — PowerPoint files are converted to PDF and read with the same reader — recovering the title, the bullet levels, the figure and any picture-only content. Page furniture such as course names and slide numbers is removed, and a figure that cannot be read reliably by OCR is kept as a picture rather than replaced by garbled text.
 
 ## 8.2 Objective 2: Explainable Visual Redesign
 
@@ -424,7 +432,7 @@ This section shows the working system for each objective of Section 2.3. Every s
 
 ![Figure 11: The same slide rebuilt by Learnova](img/pair1_after.png){width=72%}
 
-**Outcome.** The rebuilt slide carries a full-sentence assertion title, the complete text of the source, the teacher's own figure beside its explanation and the key terms of the slide. No point of the original is dropped; the layout engine sized every box so that nothing overflows and no word is broken. Across six real decks, 98–100% of the facts of the source appeared in the rebuilt deck (Table 10).
+**Outcome.** The rebuilt slide carries a full-sentence assertion title, the complete text of the source, a figure beside its explanation and the key terms of the slide. No point of the original is dropped; the layout engine sized every box so that nothing overflows and no word is broken. Across six real decks, 98–100% of the facts of the source appeared in the rebuilt deck (Table 10).
 
 ## 8.4 Objective 4: Illustration on Every Slide
 
