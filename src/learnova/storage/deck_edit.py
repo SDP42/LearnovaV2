@@ -42,16 +42,16 @@ def rebuild(editable_slides: List[dict], *, title: str = "Presentation",
         logger.warning("edit rebuild: scoring failed (%s)", exc)
         scores = {"slide_scores": [], "overall_score": 0}
 
-    quizzes = [
-        {
-            "question": s.get("question"),
-            "options": s.get("options"),
-            "correct": s.get("correct"),
-            "explanation": s.get("explanation"),
-        }
-        for s in editable_slides
-        if str(s.get("layout_type", "")).upper() == "QUIZ" and s.get("question")
-    ]
+    # every checkpoint in deck order: standalone quiz slides and those drawn at the foot of a content slide (the web app's default)
+    _keys = ("question", "options", "correct", "explanation", "difficulty")
+    quizzes = []
+    for s in editable_slides:
+        s = s or {}
+        if str(s.get("layout_type", "")).upper() == "QUIZ" and s.get("question"):
+            quizzes.append({k: s.get(k) for k in _keys})
+        q = s.get("inline_quiz")
+        if isinstance(q, dict) and q.get("question"):
+            quizzes.append({k: q.get(k) for k in _keys})
 
     html_bytes = pptx_bytes = None
     if build_html:

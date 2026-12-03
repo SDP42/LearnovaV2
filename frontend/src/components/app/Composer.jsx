@@ -146,7 +146,9 @@ export default function Composer({ value, onChange, textareaRef, className, init
         const job = await api.uploadDocument(file);
         navigate(`/app/generate/${job.id}`, { state: { options, title: file.name } });
       } else {
-        const first = value.trim().split("\n")[0].replace(/^#+\s*/, "").slice(0, 60);
+        // deck title from the first line: whole when it fits, else cut at a word, never ending on a comma or colon
+        const line = value.trim().split("\n")[0].replace(/^#+\s*/, "").trim();
+        const first = (line.length <= 90 ? line : line.slice(0, 90).replace(/\s+\S*$/, "")).replace(/[\s,;:–-]+$/, "");
         const job = await api.createTypedJob(value, first || "Untitled deck");
         navigate(`/app/generate/${job.id}`, { state: { options, title: first } });
       }

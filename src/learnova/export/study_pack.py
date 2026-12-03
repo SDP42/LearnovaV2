@@ -29,6 +29,23 @@ def _content(slides: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return [s for s in slides if not _is_quiz(s)]
 
 
+def _questions(slides: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Every checkpoint in the deck: standalone quiz slides and the questions drawn at the foot of a content slide."""
+    out = []
+    for s in slides:
+        if _is_quiz(s) and s.get("options"):
+            out.append({**s, "slide": s.get("index", 0) + 1})
+        q = s.get("inline_quiz")
+        if isinstance(q, dict) and q.get("question") and q.get("options"):
+            out.append({**q, "slide": s.get("index", 0) + 1})
+    return out
+
+
+# slides that organise the deck rather than teach a point make poor flashcards ("Explain: Agenda")
+_STRUCTURAL = re.compile(r"^(agenda|outline|contents?|overview|learning (outcomes|objectives)|objectives|outcomes|summary|recap|"
+                         r"key takeaways?|conclusions?|glossary|references|bibliography|thank you|questions\??|match the terms)\b", re.I)
+
+
 def _bullets(s: Dict[str, Any]) -> List[str]:
     return [re.sub(r"^###\s*", "", str(b)).strip() for b in (s.get("bullets") or []) if str(b).strip()]
 
@@ -58,16 +75,21 @@ def flashcards(slides: List[Dict[str, Any]], max_cards: int = 60) -> List[Tuple[
                 m = _GLOSS_SENT.match(_strip_end(sent))
                 if m and len(m.group(1).split()) <= 5 and len(sent.split()) >= 6:
                     subj = re.split(r"\s+(?:is|are|means|refers to|denotes|states that|describes)\s+", _strip_end(sent), 1)[0].strip()
-                    if subj.split()[0].lower() in {"a", "an", "the"}:
+                    first, last = subj.split()[0].lower(), subj.split()[-1].lower()
+                    # "It occurs in chloroplasts and is…" names no term: a pronoun or a dangling joiner is not a subject
+                    if first in {"it", "this", "that", "these", "those", "they", "there", "he", "she", "we", "you"} or \
+                            last in {"and", "or", "but", "of", "to", "in", "with", "which", "that"}:
+                        continue
+                    if first in {"a", "an", "the"}:
                         subj = subj[0].lower() + subj[1:]
                     add(f"What is {subj}?" if " are " not in sent[:len(subj) + 6] else f"What are {subj}?", _strip_end(sent) + ".", "definition")
         lead = _lead(s)
-        if title and lead and not str(s.get("family", "")).startswith("REFERENCES"):
+        if title and lead and not str(s.get("family", "")).startswith("REFERENCES") and not _STRUCTURAL.match(title):
             topic = re.sub(r"^(?:what|why|how)\s+(?:is|are|does|do)\s+(?:the\s+)?", "", title, flags=re.I) or title
             add(f"Explain: {topic[:1].upper() + topic[1:]}", lead, "concept")
-    for s in slides:
-        if _is_quiz(s) and s.get("options") and s.get("correct") in "ABCD":
-            i = "ABCD".index(s["correct"])
+    for s in _questions(slides):
+        if str(s.get("correct") or "")[:1] in tuple("ABCD"):
+            i = "ABCD".index(str(s["correct"])[:1])
             opts = s["options"]
             add(str(s.get("question", "")), f"{opts[i] if i < len(opts) else s['correct']} — {s.get('explanation', '')}".strip(" —"), "quiz")
     return cards[:max_cards]
@@ -88,12 +110,9 @@ def flashcards_csv(cards: List[Tuple[str, str, str]], anki: bool = False) -> str
 
 # ── quiz bank ────────────────────────────────────────────────────────────────
 def quiz_bank(slides: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    out = []
-    for s in slides:
-        if _is_quiz(s) and s.get("options"):
-            out.append({"question": s.get("question", ""), "options": list(s.get("options") or []), "correct": s.get("correct", ""),
-                        "explanation": s.get("explanation", ""), "difficulty": s.get("difficulty") or "recall", "slide": s.get("index", 0) + 1})
-    return out
+    return [{"question": s.get("question", ""), "options": list(s.get("options") or []), "correct": s.get("correct", ""),
+             "explanation": s.get("explanation", ""), "difficulty": s.get("difficulty") or "recall", "slide": s["slide"]}
+            for s in _questions(slides)]
 
 
 def quiz_csv(bank: List[Dict[str, Any]]) -> str:

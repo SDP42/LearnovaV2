@@ -42,6 +42,7 @@ def slides_payload(final_deck: List[dict]) -> List[Dict[str, Any]]:
             "correct": improved.get("correct"),
             "explanation": improved.get("explanation"),
             "difficulty": improved.get("difficulty"),
+            "inline_quiz": improved.get("inline_quiz") if isinstance(improved.get("inline_quiz"), dict) else None,
             "visual_source": improved.get("visual_source", "router"),
             "continued": bool(improved.get("continued")),
             "has_image": bool(original.get("image")),
@@ -95,6 +96,7 @@ _EDITABLE_KEYS = (
     "layout_type", "title", "bullets", "takeaway", "family",
     "mermaid_code", "table_headers", "table_rows",
     "question", "options", "correct", "explanation", "source_text",
+    "inline_quiz",                                        # a checkpoint drawn at the foot of the slide (the web app's default)
 )
 
 

@@ -187,8 +187,8 @@ export default function Quizzes() {
               <Link to="/app/settings" className="font-semibold text-[#8F3A18] underline">Settings</Link>.
             </p>
             <p className="text-xs">
-              Quiz generation needs an LLM key (Groq or NVIDIA). The extractive
-              fallback builds slides but not questions.
+              Questions are written without any API key; with a key they are
+              sharper and use the slide&apos;s own wording more freely.
             </p>
           </CardContent>
         </Card>
