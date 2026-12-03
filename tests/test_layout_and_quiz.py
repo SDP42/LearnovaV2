@@ -227,3 +227,18 @@ class TestSentenceSplitting:
 
     def test_empty_is_safe(self):
         assert split_sentences("") == []
+
+
+def test_wide_table_quiz_asks_for_one_unambiguous_cell():
+    from types import SimpleNamespace as N
+
+    from learnova.ai import quiz_offline as q
+
+    d = {"headers": ["Algorithm", "Best", "Average", "Worst", "Stable?"],
+         "rows": [["Bubble", "O(n)", "O(n^2)", "O(n^2)", "yes"], ["Selection", "O(n^2)", "O(n^2)", "O(n^2)", "no"],
+                  ["Insertion", "O(n)", "O(n^2)", "O(n^2)", "Yes"], ["Merge", "O(n log n)", "O(nlogn)", "O(n log n)", "YES"],
+                  ["Quick", "O(n log n)", "O(n log n)", "O(n^2)", "No (in general)"]]}
+    out = q._from_decision(3, "Comparison table", N(data=d, family="COMPARE_TABLE"), [], [], [])
+    assert out and "describes" not in out["question"] and out["question"].startswith("In the table")
+    right = out["options"]["ABCD".index(out["correct"])]
+    assert right in {"O(n)", "O(n^2)", "O(n log n)"} and len(set(out["options"])) == 4

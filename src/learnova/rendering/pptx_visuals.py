@@ -1164,7 +1164,7 @@ def _prose(c: _Canvas, data) -> bool:
             if tag:
                 r0 = p.add_run()
                 r0.text = tag.upper() + "   "
-                r0.font.size = Pt(round(b * 0.62, 1))
+                r0.font.size = Pt(round(min(b, max(10.0, b * 0.72)), 1))     # a readable tag: never below 10 pt, never above the text
                 r0.font.bold = True
                 r0.font.color.rgb = _REL_RGB.get(rel, c.t.primary_rgb)
             pos = 0

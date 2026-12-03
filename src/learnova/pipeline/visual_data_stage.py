@@ -29,6 +29,11 @@ def fill_visual_data(deck: List[dict]) -> int:
         imp = entry.get("improved") if isinstance(entry.get("improved"), dict) else None
         if not imp or str(imp.get("layout_type", "")).upper() == "QUIZ":
             continue
+        # an agenda / summary / glossary / activity, or a slide whose visual is already fixed, is not re-planned: asked
+        # anyway, the model turned the contents list into an invented table of algorithms and facts
+        if any(imp.get(f) for f in ("is_agenda", "is_summary", "is_glossary", "is_activity", "is_overview")) or \
+                (imp.get("visual_data") or {}).get("forced"):
+            continue
         orig = entry.get("original") if isinstance(entry.get("original"), dict) else {}
         bullets = [str(b) for b in (imp.get("bullets") or []) if str(b).strip()]
         text = "\n".join(p for p in (str(orig.get("text") or "").strip(), "\n".join(bullets)) if p)

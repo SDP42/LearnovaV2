@@ -12,6 +12,8 @@ import re
 from typing import Dict, List, Optional
 
 _GENERIC = re.compile(r"^(?:introduction|intro|overview|summary|background|conclusion|key points|details|basics|basic concepts|notes|contents?)\s*:?$", re.I)
+_HANG = {"a", "an", "the", "of", "to", "in", "on", "at", "by", "for", "with", "from", "or", "and", "as", "is", "are",
+         "be", "its", "their", "which", "that", "either", "both", "very", "more", "most", "can", "will"}
 _PART = re.compile(r"\s*\((\d+)/(\d+)\)\s*$")
 _DEFINES = re.compile(r"^(?:an?|the)?\s*([A-Z][\w\- ]{2,40}?)\s+(?:is|are|means|refers to)\s+(.{12,})$")
 
@@ -46,7 +48,18 @@ def _first_claim(imp: dict) -> str:
             claim = (m.group(0) if m else b)
             claim = re.split(r"(?<=[.!?;:])\s", claim)[0].rstrip(".;:")
             w = claim.split()
-            return " ".join(w[:12]) + ("…" if len(w) > 12 else "")
+            if len(w) <= 12:
+                return " ".join(w)
+            # cut at a whole phrase, never "…of a list or…": end before a clause ("which", "and it", ", ") inside the
+            # first 12 words, and never on a word that leaves the phrase hanging
+            head = w[:12]
+            for k in range(len(head) - 1, 4, -1):
+                if head[k].lower() in {"which", "that", "because", "while", "where", "and", "but", "so"} or head[k - 1].endswith(","):
+                    head = head[:k]
+                    break
+            while len(head) > 4 and head[-1].lower().strip(",") in _HANG:
+                head.pop()
+            return " ".join(head).rstrip(",;:")
     return ""
 
 
@@ -182,7 +195,12 @@ _COUNTER = re.compile(r"\s*\((?:\d+\s*/\s*\d+|continued|cont\.?)\)", re.I)
 
 
 def _join(base: str, sub: str) -> str:
+    """A part's title: "Topic: what this part covers". A generic topic ("INTRODUCTION", "Overview") adds nothing, so
+    the part is named by its own words alone; a shouted topic is sentence-cased."""
     sub = sub[:1].upper() + sub[1:]
+    base = _sentence_case(base.strip())
+    if _GENERIC.match(base):
+        return sub
     return f"{base}: {sub}" if len(base) + len(sub) <= 70 else sub
 
 

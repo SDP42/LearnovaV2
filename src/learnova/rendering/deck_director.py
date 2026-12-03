@@ -314,7 +314,7 @@ def _residual_notes(text: str, data: Dict[str, Any], limit: int = 4) -> List[str
     text = "\n".join(l for l in (text or "").split("\n") if not l.strip().startswith("|") and l.strip() != "[TABLE DATA]" and not l.startswith("###"))
     for s_ in split_sentences(text):
         words = [w for w in _WORD.findall(s_.lower()) if len(w) > 3]
-        if not words:
+        if not words or (s_.strip().endswith(":") and len(words) <= 3):     # a bare "Example:" label says nothing
             continue
         if sum(1 for w in words if w in covered) / len(words) < 0.6:
             out.append(s_.strip())
@@ -421,6 +421,10 @@ def plan_deck(final_deck: List[Dict[str, Any]]) -> DeckPlan:
         _bl = _norm(" ".join(bullets))
         _dup = bool(_otext) and (_bl in _norm(_otext) or "### " in _otext or "[TABLE DATA]" in _otext)
         vms_source = (_otext if _dup else "\n".join(p for p in (_otext, "\n".join(bullets)) if p)) or text
+        # the notes under a visual are quoted sentences: from the bullets (one point per line), not the flat chunk, which
+        # ran "…in the wrong order After every pass…" together. The visual itself still reads the whole text.
+        _notes_src = ("\n".join(bullets) if (_dup and bullets and "\n" not in _otext and "### " not in _otext
+                                            and "[TABLE DATA]" not in _otext and len(bullets) > 1) else vms_source)
         vd = select_visual(vms_source, title)
 
         # The visual_data stage may have already extracted (via LLM) the exact
@@ -518,7 +522,7 @@ def plan_deck(final_deck: List[Dict[str, Any]]) -> DeckPlan:
             treatment = _FAMILY_TO_TREATMENT.get(family, family)
             visual_reason, engine_conf = "chosen by the AI assistant (the rules were unsure)", 0.9
             _tk = str(imp.get("takeaway_llm") or "")
-            params = {"notes": _residual_notes(vms_source, data), "takeaway": _tk, "footer": footer_rows(imp, _tk), "explain": explain_text(imp)}
+            params = {"notes": _residual_notes(_notes_src, data), "takeaway": _tk, "footer": footer_rows(imp, _tk), "explain": explain_text(imp)}
         if not user_forced and not hard_layout and existing_layout != "QUIZ" and not llm_data:
             from learnova.visuals import decide
 
@@ -528,7 +532,7 @@ def plan_deck(final_deck: List[Dict[str, Any]]) -> DeckPlan:
             visual_reason, visual_alts = dec.reason, dec.alternatives
             engine_conf = max(dec.confidence, 0.66)  # the engine guarantees a drawable payload
             _tk = str(imp.get("takeaway_llm") or dec.takeaway)
-            params = {"notes": _residual_notes(vms_source, dec.data), "takeaway": _tk, "footer": footer_rows(imp, _tk), "explain": explain_text(imp)}
+            params = {"notes": _residual_notes(_notes_src, dec.data), "takeaway": _tk, "footer": footer_rows(imp, _tk), "explain": explain_text(imp)}
         if (imp.get("is_glossary") or re.match(r"^(?:glossary|key terms?)\b", title, re.I)) and family == "LIST_STRUCTURED" and isinstance(data, dict):
             data = {**data, "flip": True}                      # web deck: term on the front, meaning on the back
         # A problem that can be solved on the slide (with numbers or a grammar): show it solved, step by step, with the reasoning.

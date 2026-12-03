@@ -118,9 +118,32 @@ def _from_decision(idx: int, title: str, dec, pool_defs: List[str], pool_words: 
                       f"{rows[k][0]} → {rows[k][1]}.", "apply")
             if q:
                 return q
-        if len(rows) >= 2:
-            return _make(seed, f"Which statement describes {a}?", rows[0][0], [rows[0][1], rows[1][1], rows[1][0]] + pool_defs[:3],
-                         f"{a}: {rows[0][0]}. {b}: {rows[0][1]}.", "apply")
+        # a wider table (Algorithm | Best | Average | Worst | Stable?): ask for a cell whose value is unique in its
+        # column, so exactly one option is right — "What is the Worst for Quick?" style, never "describes Algorithm"
+        full = [[clean(c) for c in x] for x in d["rows"] if x and x[0]]
+        heads = list(d.get("headers") or [])
+        norm = lambda v: re.sub(r"\s+", "", str(v).lower())
+        for j in sorted(range(1, len(heads)), key=lambda j: -len({norm(x[j]) for x in full if len(x) > j and x[j]})):
+            col = [(x[0], x[j]) for x in full if len(x) > j and x[j]]
+            vals = {}
+            for _, v in col:
+                vals.setdefault(norm(v), v)
+            if all(re.match(r"^[OΘΩ]\s*\(", str(v)) for v in vals.values()):      # complexities: other standard classes are fair wrong answers
+                for extra in ("O(1)", "O(log n)", "O(n)", "O(n log n)", "O(n^2)", "O(n^3)", "O(2^n)"):
+                    vals.setdefault(norm(extra), extra)
+            if len(vals) < 4:
+                continue
+            uniq = [(rk, v) for rk, v in col if sum(1 for _, w in col if norm(w) == norm(v)) == 1 and short(rk)]
+            if not uniq:
+                continue
+            rk, v = uniq[r.randrange(len(uniq))]
+            q = _make(seed, f"In the table, what is the {heads[j]} entry for “{rk}”?", v,
+                      [w for k2, w in vals.items() if k2 != norm(v)], f"{rk} → {heads[j]}: {v}.", "apply")
+            if q:
+                return q
+        if len(rows) >= 2 and sum(len(str(x[1]).split()) for x in rows) / len(rows) >= 4:     # term | description tables only
+            return _make(seed, f"Which statement describes “{rows[0][0]}”?", rows[0][1], [x[1] for x in rows[1:]] + pool_defs[:3],
+                         f"{rows[0][0]}: {rows[0][1]}.", "apply")
     if fam == "COMPARE_VISUAL" and d.get("pros") and d.get("cons"):
         return _make(seed, "Which of these is a drawback?", d["cons"][0], d["pros"] + d["cons"][1:2] + pool_defs[:2],
                      f"Drawback: {d['cons'][0]}")

@@ -208,10 +208,15 @@ def plan_slides(entries: List[dict], max_words: int = MAX_WORDS) -> int:
         labels = []
         for k, g in enumerate(groups):
             e = copy.deepcopy(entry)
-            e["original"]["text"] = " ".join(g)
+            e["original"]["text"] = "\n".join(g)        # one point per line: joined with spaces, "…wrong order After every pass…" ran together
             label = short_label(g[0], 5)
             labels.append(label)
-            title = base if k == 0 else f"{base}: {label}"
+            if k == 0:
+                title = base
+            else:
+                from learnova.pipeline.polish import _join      # "Introduction: X" is just "X"; no shouted topic
+
+                title = _join(base, label)
             e["improved"] = {"layout_type": "MINIMAL_TEXT", "title": _unique(title, used), "bullets": g, "takeaway": "",
                              "verbatim": [], "part": [k + 1, len(groups)], "short": sum(_wc(x) for x in g) < SHORT_WORDS}
             if imp.get("outline"):

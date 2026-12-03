@@ -175,12 +175,22 @@ def attach_prompts(entries: List[dict]) -> int:
 def _lead(entry: dict, max_words: int = 20) -> str:
     imp = entry.get("improved") or {}
     first = next((str(b).strip() for b in (imp.get("bullets") or []) if str(b).strip() and not str(b).startswith("###")), "")
+    step = re.compile(r"^(?:step\s*\d|\d+[.)]\s|for\s+\w+\s+in\b|def\s|if\s.*:)", re.I)
+    if step.match(first):                           # "Step 1 : set MIN to location 0" says nothing on its own
+        first = str(imp.get("takeaway") or "").strip() or next(
+            (str(b).strip() for b in imp.get("bullets") or [] if str(b).strip() and not step.match(str(b).strip())
+             and not str(b).startswith("###")), "")
     first = re.sub(r"^(?:first(?:ly)?|second(?:ly)?|next|then|finally|however|also)\b[,:]?\s*", "", first, flags=re.I)
     words = first.split()
     if len(words) > max_words:
         cut = " ".join(words[:max_words])
         m = re.search(r".*[.;:]", cut)
-        first = m.group(0) if m and len(m.group(0).split()) >= 6 else cut.rstrip(",;: ") + "…"
+        if m and len(m.group(0).split()) >= 6:
+            first = m.group(0)
+        else:
+            from learnova.pipeline.polish import _first_claim
+
+            first = _first_claim({"bullets": [first]}) or cut.rstrip(",;: ") + "…"
     return first
 
 
@@ -188,7 +198,7 @@ def summary_slide(entries: List[dict], minimum_slides: int = 3, max_items: int =
     """A closing "Key takeaways" slide: one line per section, taken from the deck's own text (nothing invented)."""
     import copy
 
-    skip = lambda imp: (str(imp.get("layout_type", "")).upper() == "QUIZ" or imp.get("is_glossary") or imp.get("is_overview") or imp.get("is_summary") or imp.get("is_activity"))  # noqa: E731
+    skip = lambda imp: (str(imp.get("layout_type", "")).upper() == "QUIZ" or imp.get("is_glossary") or imp.get("is_overview") or imp.get("is_summary") or imp.get("is_activity") or imp.get("is_agenda"))  # noqa: E731
     content = [e for e in entries if not skip(e.get("improved") or {})]
     if len(content) < minimum_slides:
         return 0
@@ -202,7 +212,15 @@ def summary_slide(entries: List[dict], minimum_slides: int = 3, max_items: int =
         lead = _lead(e)
         title = re.sub(r"\s*\((?:\d+\s*/\s*\d+|continued)\).*$", "", str(imp.get("title") or key)).strip()   # "Homonymy (2/2): S" -> "Homonymy"
         if lead and title:
-            picks.append((title, lead))
+            from learnova.pipeline.polish import _GENERIC, _clean_title
+
+            title = re.sub(r"^(?:algorithm|definition|example|steps?)\s+of\s+", "", _clean_title(title), flags=re.I)
+            if _GENERIC.match(title):                # "INTRODUCTION: Sorting is …" -> "Sorting: …"
+                m = re.match(r"^([A-Z][\w-]*(?:\s+[\w-]+){0,2}?)\s+(?:is|are|means|refers)\b", lead)
+                if not m:
+                    continue
+                title = m.group(1)
+            picks.append((title[:1].upper() + title[1:], lead))
     if len(picks) < minimum_picks:
         return 0
     if len(picks) > max_items:                       # even sample across the deck
@@ -284,6 +302,36 @@ def agenda_slide(entries: List[dict], minimum_sections: int = 4, max_items: int 
                                         "data": {"stages": [{"label": _label(t), "detail": ""} for t in titles], "agenda": True}}}
     entries.insert(0, base)
     return 1
+
+
+_AGENDA_TITLE = re.compile(r"^\s*(?:content|contents|agenda|outline|syllabus|topics(?: covered)?|table of contents|today'?s plan|lecture plan)\s*:?\s*$", re.I)
+
+
+def mark_source_agenda(entries: List[dict]) -> int:
+    """The source's own "Contents" slide is an agenda: its items are shown as they are, as the roadmap, and are not
+    rewritten. Left unmarked, the AI gave it a claim title and padded it with invented cards ("Example: sorting a
+    deck of cards")."""
+    n = 0
+    for e in entries:
+        imp = e.get("improved") or {}
+        if not _AGENDA_TITLE.match(str(imp.get("title") or "")) or imp.get("is_agenda"):
+            continue
+        items = [str(b).strip() for b in imp.get("bullets") or [] if str(b).strip()]
+        if len(items) < 3:          # the planner joins short points into one line: take them from the slide's own text
+            lines = [re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", l).strip() for l in str((e.get("original") or {}).get("text") or "").splitlines()]
+            lines = [l for l in lines if l and not _AGENDA_TITLE.match(l)]
+            if len(lines) >= 3:
+                items = lines
+            elif len(items) == 1 and items[0].count(",") >= 2:
+                items = [x.strip(" .") for x in re.split(r",\s*", items[0]) if x.strip(" .")]
+        items = [x[:1].upper() + x[1:] for x in items]
+        if len(items) < 2:
+            continue
+        imp.update({"is_agenda": True, "title": "Agenda", "layout_type": "FLOWCHART",
+                    "visual_data": {"family": "PROCESS_LINEAR", "variant": "flowchart", "forced": True, "source": "rules",
+                                    "data": {"stages": [{"label": _label(x), "detail": ""} for x in items[:10]], "agenda": True}}})
+        n += 1
+    return n
 
 
 def enrich_deck(entries: List[dict]) -> Dict[str, int]:

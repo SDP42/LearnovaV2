@@ -265,6 +265,16 @@ def _title_like(head: str) -> bool:
             and not _re.match(r"(?i)(enter|input|output|print|import|step|page|slide|figure|table|section)\b", head))
 
 
+def _plain_prose(imp: dict, body: List[str]) -> bool:
+    """Only ordinary prose points take the AI's explanation as extra points. Equations, numbered steps, code and an
+    agenda keep it in the separate "In plain words" box: appended to a derivation it became steps 5-8 of a worked
+    example ("Example: Dividing a stack of books…" as a step)."""
+    if imp.get("is_agenda") or imp.get("is_glossary") or imp.get("is_summary") or imp.get("is_activity"):
+        return False
+    structured = sum(1 for b in body if re.search(r"[=^]|\bO\(|^\s*(?:step\s*\d+|\d+[.)])|[{};]\s*$|\bfor\b.+\bin\b", b, re.I))
+    return structured == 0
+
+
 def deck_title(source_name: str, markdown: str) -> str:
     """A title for the deck from the file name: download copies "(3)", underscores and extensions dropped, acronyms in
     capitals. A bare acronym is spelled out from the document ("wsd" -> "Word Sense Disambiguation"); a name that is
@@ -553,6 +563,9 @@ def generate(
             # a report's length sets the deck's length: ~1 / 1.5 / 2.2 slides per source page for compact / balanced / detailed
             _target = round(_pages * {"compact": 1.0, "balanced": 1.5, "detailed": 2.2}.get(config.slide_detail, 1.5)) if _pages >= 4 else None
             plan_to_budget(result.improved, _cap, _target)
+            from learnova.pipeline.enrich import mark_source_agenda
+
+            mark_source_agenda(result.improved)
             stats = _enrich_deck(result.improved)
             from learnova.pipeline.polish import polish_deck
 
@@ -590,7 +603,8 @@ def generate(
                     for e in result.improved:
                         imp = e.get("improved") or {}
                         body = [str(b) for b in (imp.get("bullets") or [])]
-                        if imp.get("explain") and len(" ".join(body).split()) < 45 and str(imp.get("layout_type", "")).upper() != "QUIZ":
+                        if (imp.get("explain") and len(" ".join(body).split()) < 45 and str(imp.get("layout_type", "")).upper() != "QUIZ"
+                                and _plain_prose(imp, body)):
                             sents = [x.strip() for x in re.split(r"(?<=[.!?])\s+", str(imp.pop("explain"))) if len(x.split()) >= 4]
                             imp["bullets"] = body + sents[:4] + ([f"Example: {imp.pop('example')}"] if imp.get("example") else [])
                     stats["ai_polished"] = sum(1 for e in result.improved if (e.get("improved") or {}).get("source_title"))
