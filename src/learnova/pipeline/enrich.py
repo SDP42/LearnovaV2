@@ -293,6 +293,11 @@ def agenda_slide(entries: List[dict], minimum_sections: int = 4, max_items: int 
             continue
         t = re.sub(r"\s*\(\d+/\d+\)$", "", str(imp.get("section") or imp.get("title") or "")).strip()
         t = re.sub(r"^[^:]{2,30}:\s*overview$", lambda m: m.group(0).split(":")[0], t, flags=re.I)
+        # a placeholder ("Slide 1", "Slide 1: Before Newton") names no topic; a split part ("Force: The SI unit") is its parent's
+        if re.match(r"^slide\s*\d+\b", t, re.I):
+            continue
+        if ":" in t and t.split(":", 1)[0].strip().lower() in {x.lower() for x in titles}:
+            continue
         if t and t.lower() not in {x.lower() for x in titles}:
             titles.append(t)
     if len(titles) < minimum_sections:

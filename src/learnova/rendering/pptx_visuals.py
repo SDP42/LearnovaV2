@@ -91,6 +91,10 @@ def _hex(rgb: RGBColor) -> str:
     return "%02X%02X%02X" % (rgb[0], rgb[1], rgb[2])
 
 
+# non-breaking / soft hyphens and zero-width spaces are missing from the slide fonts ("step\u25a1by\u25a1step")
+_ODD_DASH = str.maketrans({"\u2010": "-", "\u2011": "-", "\u2012": "-", "\u00ad": "", "\u200b": ""})
+
+
 class P(NamedTuple):
     """One paragraph: text, size (pt), bold, colour, space-before (pt), hanging bullet."""
     text: str
@@ -185,7 +189,7 @@ class _Canvas:
             if para.bullet:
                 _bullet(p, bullet_color or self.t.accent_rgb, level=para.level)
             r = p.add_run()
-            r.text = str(para.text)
+            r.text = str(para.text).translate(_ODD_DASH)      # director-built data skips the deck-level clean
             r.font.size = Pt(round(para.size * shrink, 1))
             r.font.bold = para.bold
             r.font.color.rgb = para.color or self.t.text_rgb
