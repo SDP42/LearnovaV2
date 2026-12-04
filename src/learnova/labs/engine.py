@@ -22,6 +22,7 @@ h1,h2,h3{font-family:var(--display);line-height:1.15;margin:0}h1{font-size:2.3re
 .preset:hover{border-color:var(--accent)}.preset[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1.5px var(--accent)}
 .preset .tag{font:700 .7rem var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}.preset strong{font-family:var(--display)}.preset .d{font-size:.88rem;color:var(--muted)}
 .lab{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:18px;align-items:start}@media (max-width:880px){.lab{grid-template-columns:minmax(0,1fr)}}
+.lab:has(#view svg){grid-template-columns:minmax(0,1fr)}  /* a drawn simulation gets the full width; the step panel sits below */
 .card{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:16px}
 .status .k{font:700 .72rem var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
 .status h3{margin:4px 0 8px;font-size:1.2rem}.status .ex{min-height:96px}.status .ex p{margin:0 0 8px}
@@ -55,11 +56,13 @@ table.t td.path{background:var(--ok-soft);border-color:var(--ok);font-weight:700
 ENGINE = r"""
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const fmt=v=>{if(v===0)return '0';if(Math.abs(v)>=0.001)return (+v.toPrecision(4)).toString();return v.toExponential(2)};
+const fmt=v=>{const n=Number(v);if(!isFinite(n))return String(v);if(n===0)return '0';if(Math.abs(n)>=0.001)return (+n.toPrecision(4)).toString();return n.toExponential(2)};
 function gcd(a,b){return b?gcd(b,a%b):a}
 const frac=(a,b)=>{if(b===0)return '—';const g=gcd(a,b)||1;return b/g===1?String(a/g):`${a/g}/${b/g}`};
+// HTML tags inside an <svg> (a model's <b> in a label) would end the drawing early: swap them for SVG's own
+function svgSafe(h){return String(h).replace(/<svg[\s\S]*?<\/svg>/gi,s=>s.replace(/<(b|strong)>/gi,'<tspan font-weight="bold">').replace(/<\/(b|strong)>/gi,'</tspan>').replace(/<(i|em)>/gi,'<tspan font-style="italic">').replace(/<\/(i|em)>/gi,'</tspan>').replace(/<sup>/gi,'<tspan baseline-shift="super" font-size="70%">').replace(/<sub>/gi,'<tspan baseline-shift="sub" font-size="70%">').replace(/<\/(sup|sub)>/gi,'</tspan>').replace(/<br\s*\/?>/gi,' ').replace(/<span\b/gi,'<tspan').replace(/<\/span>/gi,'</tspan>'))}
 const LAB={frames:[],i:0,timer:null};
-function show(){const f=LAB.frames[LAB.i];if(!f)return;$('#view').innerHTML=f.view||'';$('#k').textContent=f.k||'Step';$('#st').textContent=f.title||'';
+function show(){const f=LAB.frames[LAB.i];if(!f)return;$('#view').innerHTML=svgSafe(f.view||'');$('#k').textContent=f.k||'Step';$('#st').textContent=f.title||'';
 $('#ex').innerHTML=f.explain||'';const n=LAB.frames.length;$('#count').textContent=`Step ${LAB.i+1} of ${n}`;$('.bar i').style.width=(100*(LAB.i+1)/n)+'%';
 $('#back').disabled=LAB.i===0;$('#step').disabled=LAB.i>=n-1}
 function go(d){LAB.i=Math.max(0,Math.min(LAB.frames.length-1,LAB.i+d));show()}

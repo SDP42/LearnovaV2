@@ -28,6 +28,7 @@ TASK_QUIZ = "quiz"              # distractor quality matters
 TASK_ENHANCE = "enhance"        # examples/analogies/mnemonics
 TASK_DIAGRAM = "diagram"        # mermaid generation
 TASK_VISUAL_DATA = "visual_data"  # extract structured data for a chosen visual family
+TASK_LAB = "lab"                # an interactive lab's JavaScript: code quality matters, a few calls per deck
 
 # Preferred provider order per task. First available wins; the rest are fallback.
 #
@@ -54,6 +55,8 @@ TASK_PREFERENCE: Dict[str, Sequence[str]] = {
     # Structured extraction — a compact JSON classification job, latency-sensitive
     # (one call per visual slide). Fast model first.
     TASK_VISUAL_DATA: ("groq", "gemini", "nvidia"),
+    # Writing a working simulation is a coding job: the large open model writes far sturdier JavaScript than the 20B one.
+    TASK_LAB: ("gemini", "groq", "nvidia"),       # Gemini's quota fits several labs a minute; Groq's large model allows ~1
 }
 
 import os as _os
@@ -69,6 +72,7 @@ _NVIDIA_MODEL = _os.getenv("NVIDIA_MODEL", "nvidia/nemotron-3.5-lightning-30b-a3
 # GEMINI_MODEL per env if a bigger model is wanted for the quality tasks.
 _GEMINI_MODEL = _os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 _GEMINI_FAST = _os.getenv("GEMINI_FAST_MODEL", "gemini-3.5-flash-lite")
+_GROQ_LAB_MODEL = _os.getenv("GROQ_LAB_MODEL", "openai/gpt-oss-120b")
 
 # Per-provider default model for each task.
 TASK_MODEL: Dict[str, Dict[str, str]] = {
@@ -79,6 +83,7 @@ TASK_MODEL: Dict[str, Dict[str, str]] = {
         TASK_ENHANCE: _GROQ_MODEL,
         TASK_DIAGRAM: _GROQ_MODEL,
         TASK_VISUAL_DATA: _GROQ_MODEL,
+        TASK_LAB: _GROQ_LAB_MODEL,
     },
     # Quality-sensitive tasks run on Nemotron 3 Ultra (550B MoE, 55B active).
     # High-volume tasks stay on a small instruct model: Ultra answers a layout
@@ -92,6 +97,7 @@ TASK_MODEL: Dict[str, Dict[str, str]] = {
         TASK_ENHANCE: _NVIDIA_MODEL,
         TASK_DIAGRAM: _NVIDIA_MODEL,
         TASK_VISUAL_DATA: _NVIDIA_MODEL,
+        TASK_LAB: _NVIDIA_MODEL,
     },
     "gemini": {
         TASK_LAYOUT: _GEMINI_FAST,
@@ -100,6 +106,7 @@ TASK_MODEL: Dict[str, Dict[str, str]] = {
         TASK_ENHANCE: _GEMINI_FAST,
         TASK_DIAGRAM: _GEMINI_FAST,
         TASK_VISUAL_DATA: _GEMINI_FAST,
+        TASK_LAB: _GEMINI_MODEL,
     },
 }
 

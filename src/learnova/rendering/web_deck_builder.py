@@ -710,8 +710,8 @@ def build_web_deck(slides_data: list[dict], topic_title: str = "Learnova Interac
                 if _lab["id"] not in _lab_docs:
                     _lab_docs[_lab["id"]] = (_lab_html(_lab["id"]) or "").replace("</script>", "<\\/script>")
                 _lab_btn = (f'<button class="lv-labbtn" onclick="lvExplain(\'lab-{_lab["id"]}\')" style="all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:8px;'
-                            f'margin:0 0 10px;padding:7px 16px;border-radius:999px;background:{theme.accent_hex};color:{_on_color(theme.accent_hex)};font-weight:800;font-size:.85rem;'
-                            f'box-shadow:0 4px 14px {theme.primary_hex}33;">▶ Open the interactive lab: {html.escape(str(_lab["name"]))}</button>')
+                            f'margin:0 0 12px;padding:9px 20px;border-radius:999px;background:{theme.accent_hex};color:{_on_color(theme.accent_hex)};font-weight:800;font-size:1rem;'
+                            f'box-shadow:0 6px 18px {theme.primary_hex}40;">▶ Try the simulation: {html.escape(str(_lab["name"]))}</button>')
                 slide_body = _lab_btn + slide_body
         if _text_layout and image_block:
             body_inner = f"""

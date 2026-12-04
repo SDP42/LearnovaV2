@@ -81,7 +81,7 @@ def test_ai_written_lab_is_used_only_when_its_code_checks_out(tmp_path, monkeypa
         pytest.skip("node not installed")
     monkeypatch.setattr(auto, "AUTO_DIR", tmp_path)
     good = {"title": "Edit Distance Lab", "lead": "x", "cond": "d(i,j)", "inputs": "<div class=row></div>", "ideas": ["a"],
-            "js": "const PRESETS=[{tag:'a',name:'b',desc:'c',input:{}}];function fill(i){}function readInputs(){return {}}function build(i){return [{k:'a',title:'b',explain:'c',view:'d'}]}"}
+            "js": "const PRESETS=[{tag:'a',name:'b',desc:'c',input:{}}];function fill(i){}function readInputs(){return {}}function build(i){return [{k:'a',title:'b',explain:'c',view:'d'},{k:'Answer',title:'b',explain:'c',view:'d'}]}"}
 
     class R:
         reply = _json.dumps(good)

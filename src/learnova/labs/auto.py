@@ -130,16 +130,81 @@ def _node_ok(js: str) -> bool:
         Path(path).unlink(missing_ok=True)
 
 
+_RUN_HARNESS = r"""
+const _els={};
+function _el(sel){if(!_els[sel]){let _v='';const e={innerHTML:'',textContent:'',checked:false,disabled:false,style:{},dataset:{},options:[],selectedIndex:0,
+ classList:{add(){},remove(){},toggle(){},contains(){return false}},addEventListener(){},removeEventListener(){},setAttribute(){},getAttribute(){return null},
+ appendChild(){},querySelector:_el,querySelectorAll(){return []},focus(){}};Object.defineProperty(e,'value',{get(){return _v},set(x){_v=String(x)}});Object.defineProperty(e,'valueAsNumber',{get(){return parseFloat(_v)}});_els[sel]=e}return _els[sel]}
+const document={querySelector:_el,getElementById:id=>_el('#'+id),querySelectorAll:()=>[],createElement:t=>_el('<'+t+Math.random()),addEventListener(){},body:_el('body')};
+const window={addEventListener(){}};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=v=>{const n=Number(v);if(!isFinite(n))return String(v);if(n===0)return '0';if(Math.abs(n)>=0.001)return (+n.toPrecision(4)).toString();return n.toExponential(2)};
+function gcd(a,b){return b?gcd(b,a%b):a}
+const frac=(a,b)=>{if(b===0)return '—';const g=gcd(a,b)||1;return b/g===1?String(a/g):`${a/g}/${b/g}`};
+__JS__
+;(function(){
+ if(!Array.isArray(PRESETS)||!PRESETS.length)throw new Error('PRESETS must be a non-empty array');
+ for(const p of PRESETS){fill(p.input);const F=build(readInputs());
+  if(!Array.isArray(F)||F.length<2)throw new Error('build() must return an array of at least 2 frames');
+  if(F[F.length-1].k!=='Answer')throw new Error("the last frame must have k:'Answer'");
+  for(const f of F)if(typeof f.view!=='string'||typeof f.explain!=='string')throw new Error('every frame needs view and explain as strings');
+  if(F.some(f=>f.view.includes('<svg'))){const shapes=new Set(F.map(f=>f.view.replace(/>[^<]*</g,'><')));
+   if(shapes.size<Math.min(3,F.length-1))throw new Error('in preset "'+(p.name||'')+'" the drawing does not change between frames: every preset must make objects visibly move (non-zero speeds, computed from the inputs)')}}
+})();
+"""
+
+
+def _node_run(js: str) -> Optional[str]:
+    """Run the lab once per preset (fill → readInputs → build) against a stub page; None when it works, else the error.
+    A syntax check alone let through code that crashed on load (jQuery's ``$(…).val()`` on a plain element)."""
+    node = shutil.which("node")
+    if not node:
+        return None if _node_ok(js) else "syntax error"
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as fh:
+        fh.write(_RUN_HARNESS.replace("__JS__", js))
+        path = fh.name
+    try:
+        r = subprocess.run([node, path], capture_output=True, timeout=10, text=True)
+        if r.returncode == 0:
+            return None
+        lines = [ln.strip() for ln in (r.stderr or "").splitlines() if re.match(r"^\s*\w*Error\b", ln)]
+        return (lines[0] if lines else (r.stderr or "failed").strip().splitlines()[-1])[:300]
+    except Exception as exc:
+        return f"could not run: {exc}"
+    finally:
+        Path(path).unlink(missing_ok=True)
+
+
 _LLM_SYSTEM = (
     "You write the logic for ONE interactive teaching lab, in plain browser JavaScript (no libraries, no network). A shared engine "
-    "already provides: $(selector), esc(text), fmt(number), frac(a,b), and runs your code. You must define:\n"
+    "already provides: $(selector), esc(text), fmt(number), frac(a,b), and runs your code. $ is document.querySelector: it returns a plain "
+    "DOM element, so use .value / .innerHTML / .textContent, never jQuery methods such as .val(), .html() or .text(). You must define:\n"
     "  const PRESETS=[{tag,name,desc,input}, ...]  // 2 or 3 worked examples with concrete numbers or words\n"
     "  function fill(input)      // put input into the form fields you declare\n"
     "  function readInputs()     // read the form fields back into an input object\n"
     "  function build(input)     // return frames: [{k:'short label', title:'what this step decides', explain:'HTML: why, with the arithmetic', view:'HTML: the current state, e.g. a <table class=\"t\"> with <td class=\"cur\"> for the cell being decided, class=\"ok\"/\"src\"/\"path\" for others'}]\n"
     "Each frame is ONE small decision a beginner can follow. Compute every number in code; never hard-code results. "
+    "When the topic involves objects, motion, forces or any quantity that can be drawn, make it a SIMULATION of 6 to 10 frames that "
+    "together play the situation over time (e.g. the state at t = 0, 1, 2, 3 s; before, during and after a collision). Each frame's view "
+    "is an inline <svg viewBox=\"0 0 640 260\" width=\"100%\"> drawn from computed values: a ground line with distance tick marks; each object "
+    "a large rounded rect (at least 70x44) or circle at its computed position, filled solid var(--accent) or var(--ink) (never a pale colour), its name and mass written inside in white; a force arrow "
+    "(stroke var(--accent), width 4, with an arrowhead) and a velocity arrow (stroke var(--ink)) whose lengths are proportional to the values, "
+    "each labelled ABOVE its arrow; faded copies of the object at its earlier positions as a motion trail; and a readout in the top-right "
+    "corner (t, v, s or the quantities that matter). Every text at least 14px, nothing overlapping. When the slide compares cases (a light "
+    "and a heavy object, before and after), draw them in two lanes one above the other. Changing the inputs must redraw everything. "
+    "Inside <svg> use only SVG elements: <tspan font-weight=\"bold\"> instead of <b>, never <b>, <br>, <sup> or <div> in a drawing. "
+    "Keep every label and the readout inside the viewBox. No LaTeX anywhere (no $, \\text, \\frac, \\mathbf): write maths as plain "
+    "HTML such as v = a × t, s = ½·a·t<sup>2</sup>. Convert every input with parseFloat in readInputs. "
+    "Every preset must make something visibly move or change from frame to frame (non-zero speeds; e.g. a recoil preset gives the "
+    "bullet a firing speed and computes the gun's recoil). Draw an arrow only when its value is not zero, and put its label at least "
+    "18px above the arrow so text never touches an arrowhead. "
+    "Use CSS colours only: var(--accent), var(--ink), var(--line), var(--ok-soft), var(--hl). "
     "The first frame sets up the problem; the LAST frame must have k:'Answer' and state the final result in plain words. "
-    "Reply ONLY with JSON: {\"title\":\"... Lab\",\"lead\":\"one-sentence HTML intro\",\"cond\":\"the key formula or rule\",\"inputs\":\"HTML form fields with ids your fill/readInputs use (textarea/input type=text inside <div class=row><div><label>..</label>...</div></div>)\",\"ideas\":[\"3-4 key ideas\"],\"js\":\"the JavaScript\"}"
+    "Reply with exactly three fenced blocks and nothing else:\n"
+    "```json\n{\"title\":\"... Lab\",\"lead\":\"one-sentence HTML intro\",\"cond\":\"the key formula or rule\",\"ideas\":[\"3-4 key ideas\"]}\n```\n"
+    "```html\n<the form fields with the ids your fill/readInputs use: <div class=row><div><label for=..>..</label><input id=.. type=text></div>...</div>>\n```\n"
+    "```javascript\n<the JavaScript>\n```"
 )
 
 
@@ -148,36 +213,66 @@ def _llm_lab(topic: str, text: str) -> Optional[Dict[str, Any]]:
         from learnova.ai import assist
         if not assist.llm_available():
             return None
-        from learnova.providers.router import TASK_VISUAL_DATA, get_router
+        from learnova.providers.router import TASK_LAB, get_router
 
-        raw = get_router().generate(f"Topic: {topic}\nWhat the slide says:\n{text[:1500]}", system_prompt=_LLM_SYSTEM,
-                                    task=TASK_VISUAL_DATA, temperature=0.2, max_tokens=3500, timeout=60.0)
-        obj = assist._json_block(raw)                                   # noqa: SLF001
+        prompt = f"Topic: {topic}\nWhat the slide says:\n{text[:1500]}"
+        for attempt in range(2):                                         # one repair round with the error the run gave
+            raw = get_router().generate(prompt, system_prompt=_LLM_SYSTEM,
+                                        task=TASK_LAB, temperature=0.2, max_tokens=5500, timeout=90.0)
+            obj = _parse_lab_reply(raw)
+            err = _lab_problem(obj)
+            if not err:
+                return obj
+            logger.info("labs.auto: AI lab for %r rejected (%s)%s", topic, err, ", asking for a fix" if attempt == 0 else "")
+            prompt = (f"Topic: {topic}\nWhat the slide says:\n{text[:1500]}\n\nYour previous answer failed when run: {err}\n"
+                      f"Previous js:\n{str((obj or {}).get('js', ''))[:3000]}\nReply with the corrected full JSON.")
     except Exception as exc:
         logger.info("labs.auto: AI lab failed: %s", exc)
-        return None
+    return None
+
+
+def _parse_lab_reply(raw: str) -> Optional[Dict[str, Any]]:
+    """The reply's ```json (title, lead, cond, ideas), ```html (inputs) and ```javascript blocks; code kept out of JSON so no
+    model has to escape a whole program into a string. A single JSON object with js/inputs keys (the older form) still works."""
+    raw = raw or ""
+    blocks = {m.group(1).lower(): m.group(2) for m in re.finditer(r"```\s*(json|html|javascript|js)\s*\n([\s\S]*?)```", raw, re.I)}
+    from learnova.ai import assist
+
+    obj = assist._json_block(blocks.get("json") or raw)                  # noqa: SLF001
+    obj = obj if isinstance(obj, dict) else {}
+    js = blocks.get("javascript") or blocks.get("js")
+    if js:
+        obj["js"] = js.strip()
+    if blocks.get("html"):
+        obj["inputs"] = blocks["html"].strip()
+    return obj or None
+
+
+def _lab_problem(obj: Any) -> Optional[str]:
+    """Why a model's lab can't be used, or None."""
     if not isinstance(obj, dict) or not all(isinstance(obj.get(k), str) for k in ("js", "inputs", "title")):
-        return None
+        return "reply was not the JSON object with js, inputs and title"
     js = obj["js"]
     if "</script" in js.lower() or re.search(r"\b(?:fetch|XMLHttpRequest|eval|document\.cookie|localStorage)\b|\bimport\s*\(", js):
-        return None                                                   # a lab never talks to the network or storage
+        return "the lab must not use the network, eval or storage"     # a lab never talks to the network or storage
     if not all(re.search(rf"\b{name}\b", js) for name in ("PRESETS", "function build", "function fill", "function readInputs")):
-        return None
-    if not _node_ok("const $=()=>null,esc=s=>s,fmt=s=>s,frac=(a,b)=>a+'/'+b;\n" + js):
-        return None
-    return obj
+        return "js must define PRESETS, fill, readInputs and build"
+    if re.search(r"\\{1,2}(?:frac|text|mathbf|mathrm|times|cdot|sqrt)\b|\$[^${<\n]{1,60}\$", js):
+        return "LaTeX found ($…$, \\frac, \\text): write maths as plain HTML such as v = a × t or s = ½·a·t<sup>2</sup>"
+    return _node_run(js)
 
 
 def lab_for_slide(title: str, text: str, family: str, data: Dict[str, Any], bullets: List[str], use_ai: bool = True) -> Optional[Dict[str, Any]]:
     """{id, name, html} for a slide, generated now (or read from the cache)."""
     clean_title = re.sub(r"\s*\(\d+/\d+\)\s*$", "", str(title)).strip() or "This topic"
     kind, items, cols = _items_from(family, data, bullets)
+    sim_only = family not in AUTO_FAMILIES                    # a formula / law slide: an AI simulation or nothing
     try:
         from learnova.ai import assist
 
         from learnova.ai.escalation import offline_lab_ok, should_escalate
 
-        ai_on = bool(use_ai and assist.llm_available() and should_escalate("lab", not offline_lab_ok(items, kind)))
+        ai_on = bool(use_ai and assist.llm_available() and should_escalate("lab", sim_only or not offline_lab_ok(items, kind)))
     except Exception:
         ai_on = False
     key = hashlib.sha1(json.dumps([clean_title, kind, items, cols, ai_on], sort_keys=True).encode()).hexdigest()[:12]
@@ -193,7 +288,7 @@ def lab_for_slide(title: str, text: str, family: str, data: Dict[str, Any], bull
                          view="Interactive view", inputs=obj["inputs"], ideas=[str(x) for x in (obj.get("ideas") or [])][:5], js=obj["js"])
         name = obj["title"][:80]
     else:
-        if len(items) < 3 or (kind == "concepts" and sum(1 for x in items if x.get("body")) < 3):
+        if sim_only or len(items) < 3 or (kind == "concepts" and sum(1 for x in items if x.get("body")) < 3):
             return None                                       # too little structure to be worth a lab
         blurb = {"process": "Walk the steps in order, one at a time.", "timeline": "Move through the events in order.",
                  "compare": "Explore the comparison one criterion at a time.", "concepts": "Think first, then reveal each idea."}[kind]
@@ -215,3 +310,16 @@ def lab_for_slide(title: str, text: str, family: str, data: Dict[str, Any], bull
 
 
 AUTO_FAMILIES = set(_KIND)
+
+# Slides with no list structure that still teach a quantity or a law (F = ma, p = mv, a recoil): only an AI-written lab
+# can make them interactive, so these get one when a key is set and the slide is about something you can compute and draw.
+SIM_FAMILIES = {"FORMULA_CALLOUT", "STEPPER", "QUOTE", "PROSE", "DEFINITION", "KEY_POINTS"}
+_SIM_SIGNAL = re.compile(
+    r"\b[A-Za-z][A-Za-z0-9_]{0,3}\s*=\s*[A-Za-z0-9(]|\blaws? of\b|\b(?:force|mass|velocity|speed|acceleration|momentum|"
+    r"inertia|friction|gravity|energy|work|power|pressure|density|current|voltage|resistance|frequency|wavelength|"
+    r"collision|recoil|projectile|orbit|torque|probability|interest|growth rate|half-life|concentration)\b", re.I)
+
+
+def simulatable(title: str, text: str) -> bool:
+    """A slide about a quantity, a formula or a physical law: something a student can change and watch."""
+    return len(_SIM_SIGNAL.findall(f"{title} {text}")) >= 2

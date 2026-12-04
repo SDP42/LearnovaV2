@@ -129,6 +129,9 @@ def slide_lab(imp: dict, family: str, data: dict, state: Dict[str, object], dry:
     if str(imp.get("layout_type", "")).upper() == "QUIZ" or any(imp.get(f) for f in _SKIP_FLAGS):
         return None
     title = str(imp.get("title", ""))
+    _src = imp.get("source_title") or imp.get("section")       # the lecture's own heading, before the AI headline
+    if len(_base(title).split()) > 8 and _src:                 # "Newton's second law states that…" → "Second Law of Motion"
+        title = str(_src).split(":", 1)[0]
     base = _base(title)
     if not base or base in state["topics"]:
         return None
@@ -143,7 +146,8 @@ def slide_lab(imp: dict, family: str, data: dict, state: Dict[str, object], dry:
     from learnova.labs import auto
 
     words = base.split()
-    if (family not in auto.AUTO_FAMILIES or state["auto"] >= MAX_AUTO_PER_DECK or _WEAK_TITLE.search(base)
+    sim = family in auto.SIM_FAMILIES and auto.simulatable(title, " ".join(bullets))
+    if ((family not in auto.AUTO_FAMILIES and not sim) or state["auto"] >= MAX_AUTO_PER_DECK or _WEAK_TITLE.search(base)
             or not (1 <= len(words) <= 8) or re.search(r"\b(?:following|below|above|incorrectly)\b", base) or not _readable_title(base)):
         return None
     if dry is not None:                                   # planning pass: note what to generate, build nothing
